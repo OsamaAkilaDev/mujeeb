@@ -6,3 +6,4 @@ dist/
 **/generated/
 .superpowers/
 *.log
+worker-configuration.d.ts

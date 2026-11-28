@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mock-telco",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-27",
+  "observability": { "enabled": true },
+  "dev": { "port": 8788 },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mock-telco",
+      // replaced with the real id at deploy time (Task 6: `wrangler d1 create mock-telco`)
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
