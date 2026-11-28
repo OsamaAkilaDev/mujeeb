@@ -7,7 +7,7 @@ import orders from "./routes/orders.ts";
 import outages from "./routes/outages.ts";
 import tickets from "./routes/tickets.ts";
 import { newApp } from "./schemas.ts";
-import { resetDb } from "./seed.ts";
+import { resetDb, seedIfEmpty } from "./seed.ts";
 
 const app = newApp();
 
@@ -23,6 +23,10 @@ app.doc31("/openapi.json", {
 });
 
 app.use("*", async (c, next) => (c.req.path === "/openapi.json" ? next() : requireApiKey(c, next)));
+app.use("*", async (c, next) => {
+  await seedIfEmpty(c.env.DB);
+  await next();
+});
 
 app.post("/reset", async (c) => {
   await resetDb(c.env.DB);

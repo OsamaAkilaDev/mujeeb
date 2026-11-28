@@ -7,11 +7,14 @@
     "node": ">=22"
   },
   "scripts": {
+    "bootstrap": "tsx scripts/bootstrap.ts",
+    "dev": "pnpm -r --parallel dev",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "lint": "biome check ."
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9"
+    "@biomejs/biome": "^2.6.9",
+    "tsx": "^4.23.15"
   }
 }

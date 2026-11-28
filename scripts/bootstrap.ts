@@ -1,0 +1,99 @@
+// One-command local setup: `pnpm bootstrap`. Safe to re-run.
+// .env (repo root) is the single place for secrets; each Worker's .dev.vars is generated from it.
+import { execSync } from "node:child_process";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+import { customers as telcoCustomers } from "../apps/mock-telco/src/seed.ts";
+import { createDb } from "../packages/db/src/index.ts";
+
+const step = (msg: string) => console.log(`\n→ ${msg}`);
+const run = (cmd: string, cwd = ".") => execSync(cmd, { cwd, stdio: "inherit" });
+const fail = (msg: string): never => {
+  console.error(`\n✗ ${msg}`);
+  process.exit(1);
+};
+
+step("Checking .env");
+if (!existsSync(".env")) {
+  copyFileSync(".env.example", ".env");
+  fail("Created .env from .env.example. Fill in DATABASE_URL (free Neon project), then re-run.");
+}
+const env = parseEnv(readFileSync(".env", "utf8")) as Record<string, string | undefined>;
+if (!env.DATABASE_URL) {
+  fail(
+    "DATABASE_URL is empty in .env. Create a free Neon project (neon.com) and paste its connection string.",
+  );
+}
+
+step("Writing .dev.vars for each Worker");
+const devVars = (keys: string[]) => `${keys.map((k) => `${k}=${env[k] ?? ""}`).join("\n")}\n`;
+writeFileSync(
+  "apps/engine/.dev.vars",
+  devVars(["DATABASE_URL", "GROQ_API_KEY", "TELCO_API_URL", "TELCO_API_KEY"]),
+);
+writeFileSync("apps/mock-telco/.dev.vars", devVars(["TELCO_API_KEY"]));
+
+step("Migrating Postgres and generating the Prisma client");
+run("pnpm exec prisma migrate deploy", "packages/db");
+run("pnpm exec prisma generate", "packages/db");
+
+step("Generating Worker types and migrating the local telco D1 (it seeds itself on first request)");
+run("pnpm exec wrangler types", "apps/engine");
+run("pnpm exec wrangler types", "apps/mock-telco");
+run("pnpm exec wrangler d1 migrations apply mock-telco --local", "apps/mock-telco");
+
+step("Seeding demo tenants");
+const db = createDb({ DATABASE_URL: env.DATABASE_URL as string });
+
+async function upsertTenant(slug: string, name: string, defaultLocale: string) {
+  return db.tenant.upsert({
+    where: { slug },
+    update: { name, defaultLocale },
+    create: { slug, name, defaultLocale },
+  });
+}
+
+async function upsertCustomer(
+  tenantId: string,
+  name: string,
+  phone: string,
+  telcoCustomerId?: string,
+) {
+  const identity = await db.customerIdentity.findUnique({
+    where: { tenantId_channel_externalId: { tenantId, channel: "phone", externalId: phone } },
+  });
+  if (identity) {
+    await db.customer.update({
+      where: { id: identity.customerId },
+      data: { name, telcoCustomerId },
+    });
+    return;
+  }
+  await db.customer.create({
+    data: {
+      tenantId,
+      name,
+      telcoCustomerId,
+      identities: { create: { tenantId, channel: "phone", externalId: phone } },
+    },
+  });
+}
+
+const rimal = await upsertTenant("rimal", "Rimal Telecom", "ar-AE");
+for (const [id, name, phone] of telcoCustomers) await upsertCustomer(rimal.id, name, phone, id);
+
+// A second brand on the same platform, to prove tenant isolation in the demo.
+const wadi = await upsertTenant("wadi", "Wadi Mobile", "en-AE");
+for (const [name, phone] of [
+  ["Fatima Al Mansoori", "+971501234567"], // same person, different company: must stay separate
+  ["Hassan Darwish", "+971581112233"],
+  ["Grace Lee", "+971582223344"],
+] as const) {
+  await upsertCustomer(wadi.id, name, phone);
+}
+
+const counts = await Promise.all([db.tenant.count(), db.customer.count()]);
+console.log(`\n✓ Ready. ${counts[0]} tenants, ${counts[1]} customers. Run \`pnpm dev\`.`);
+if (!env.GROQ_API_KEY)
+  console.log("  Note: GROQ_API_KEY is empty, so /health reports it until you add one.");
+await db.$disconnect();

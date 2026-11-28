@@ -14,7 +14,7 @@ type C = [
   balanceAed: number,
 ];
 
-const customers: C[] = [
+export const customers: C[] = [
   [
     "c_fatima",
     "Fatima Al Mansoori",
@@ -252,6 +252,11 @@ const orders: [string, string, "sim" | "device" | "fiber", string, string, strin
 const hoursFromNow = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
 
 /** Wipes every table and re-inserts the seed. Used by setup and by eval runs. */
+/** Seeds a fresh database on first use (local setup and first deploy). One 1-row read per request. */
+export async function seedIfEmpty(db: D1Database): Promise<void> {
+  if (!(await db.prepare("SELECT 1 FROM customers LIMIT 1").first())) await resetDb(db);
+}
+
 export async function resetDb(db: D1Database): Promise<void> {
   const tables = [
     "credits",

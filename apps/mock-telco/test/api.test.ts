@@ -1,3 +1,4 @@
+import { env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { expect, test } from "vitest";
 
@@ -12,6 +13,13 @@ const call = (method: string, path: string, body?: unknown, headers: Record<stri
 
 const balance = async () =>
   ((await (await call("GET", "/customers/c_fatima")).json()) as { balanceAed: number }).balanceAed;
+
+test("seeds an empty database on first request", async () => {
+  for (const t of ["credits", "tickets", "appointments", "orders", "bills", "customers"]) {
+    await env.DB.prepare(`DELETE FROM ${t}`).run();
+  }
+  expect(await balance()).toBe(412.5);
+});
 
 test("rejects missing api key", async () => {
   expect((await exports.default.fetch(new Request("https://t/customers/c_fatima"))).status).toBe(
