@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "workerd": "./src/index.workerd.ts",
+      "default": "./src/index.ts"
+    }
   },
   "scripts": {
     "generate": "prisma generate",

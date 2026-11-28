@@ -17,4 +17,6 @@ export default defineConfig({
       },
     }),
   ],
+  // first run transforms Prisma's generated client; give a cold cache room
+  test: { testTimeout: 15_000 },
 });

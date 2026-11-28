@@ -3,6 +3,14 @@ generator client {
   output   = "../src/generated/prisma"
 }
 
+// Same schema, built for Cloudflare Workers: Workers forbid compiling Wasm at runtime, so this
+// target imports it as a module. Node (tests, bootstrap) can't load that import, hence two clients.
+generator workerd {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma-workerd"
+  runtime  = "workerd"
+}
+
 datasource db {
   provider = "postgresql"
 }
