@@ -4,9 +4,11 @@
 
 **Goal:** A monorepo with the core database schema, a mock telco API, an engine Worker skeleton with a live conversation Durable Object, one-command local setup, and a measured answer to "does an agent turn fit Workers Free?"
 
-**Architecture:** pnpm monorepo. `apps/engine` (Hono Worker + Conversation DO) and `apps/mock-telco` (Hono Worker + D1) are separate deployables. `packages/db` owns the Prisma schema and the DB factory (adapter-pg locally, adapter-neon in prod). A temporary spike route measures CPU and subrequests per turn on deployed Workers Free.
+**Architecture:** pnpm monorepo. `apps/engine` (Hono Worker + Conversation DO) and `apps/mock-telco` (Hono Worker + D1) are separate deployables. `packages/db` owns the Prisma schema and the DB factory (`@prisma/adapter-neon` everywhere; dev runs on a separate Neon project, `mujeeb-dev`, with no Docker). A temporary spike route measures CPU and subrequests per turn on deployed Workers Free.
 
-**Tech Stack:** TypeScript (strict), pnpm, Hono, Cloudflare Workers / Durable Objects / D1 / Workers AI, Wrangler, Prisma 7 (`@prisma/adapter-pg`, `@prisma/adapter-neon`), Postgres 18 + pgvector, `@hono/zod-openapi`, Zod, AI SDK (`ai`, `@ai-sdk/groq`), Vitest, `@cloudflare/vitest-pool-workers`, Biome, Docker Compose.
+**Tech Stack:** TypeScript (strict), pnpm, Hono, Cloudflare Workers / Durable Objects / D1 / Workers AI, Wrangler, Prisma 7 (`@prisma/adapter-neon`), Neon Postgres 18 + pgvector, `@hono/zod-openapi`, Zod, AI SDK (`ai`, `@ai-sdk/groq`), Vitest, `@cloudflare/vitest-pool-workers`, Biome.
+
+**Prerequisite before Task 2 (owner):** create a free Neon account and a project named `mujeeb-dev` on Postgres 18, then put its connection string in `.env` as `DATABASE_URL`.
 
 **Spec:** `docs/superpowers/specs/2026-11-28-support-agent-platform-design.md` (sections 3, 5, 6, 7, 19, 20, 21, 22, 23)
 
@@ -38,18 +40,14 @@
 
 **Files:**
 
-- Create: `package.json`, `pnpm-workspace.yaml`, `tsconfig.base.json`, `biome.json`, `.gitignore`, `.env.example`, `docker-compose.yml`, `README.md` (one paragraph + "setup coming in Task 5")
+- Create: `package.json`, `pnpm-workspace.yaml`, `tsconfig.base.json`, `biome.json`, `.gitignore`, `.env.example`, `README.md` (one paragraph + "setup coming in Task 5")
 
 **Interfaces:**
 
 - Produces: workspace globs `apps/*`, `packages/*`. Root scripts `typecheck` (`pnpm -r typecheck`), `test` (`pnpm -r test`), `lint` (`biome check .`).
-- Produces: Docker service `postgres` on `localhost:5432`, db `mujeeb`, user/pass `mujeeb`/`mujeeb`, image `pgvector/pgvector:pg18`.
-
-- [ ] **Step 1:** `git init`, create the files above. `tsconfig.base.json`: `strict: true`, `noUncheckedIndexedAccess: true`, `moduleResolution: "bundler"`, `target: "ES2022"`. Every new account is free, and `.env.example` lists each key with a comment saying where to get it. Local defaults: `DATABASE_URL=postgresql://mujeeb:mujeeb@localhost:5432/mujeeb`, `DB_DRIVER=pg`, `TELCO_API_URL=http://localhost:8788`, `TELCO_API_KEY=dev`. Left empty: `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`.
-- [ ] **Step 2:** Verify the image exists: `docker pull pgvector/pgvector:pg18`. If it doesn't exist, use `pgvector/pgvector:pg17` and note it in the README. Neon supports 14–19, so either works.
-- [ ] **Step 3:** Run `docker compose up -d` then `docker compose exec postgres psql -U mujeeb -c "select version()"`. Expected: PostgreSQL 18.x (or 17.x).
-- [ ] **Step 4:** Run `pnpm lint`. Expected: no errors.
-- [ ] **Step 5:** Commit: `init monorepo`.
+- [ ] **Step 1:** `git init`, create the files above. `tsconfig.base.json`: `strict: true`, `noUncheckedIndexedAccess: true`, `moduleResolution: "bundler"`, `target: "ES2022"`. Every new account is free, and `.env.example` lists each key with a comment saying where to get it. Local defaults: `TELCO_API_URL=http://localhost:8788`, `TELCO_API_KEY=dev`. Left empty: `DATABASE_URL` (Neon `mujeeb-dev`), `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`.
+- [ ] **Step 2:** Run `pnpm lint`. Expected: no errors.
+- [ ] **Step 3:** Commit: `init monorepo`.
 
 ---
 
@@ -62,7 +60,7 @@
 
 **Interfaces:**
 
-- Produces: `createDb(env: { DATABASE_URL: string; DB_DRIVER: "pg" | "neon" }): PrismaClient` in `client.ts`. It uses `PrismaPg` for `"pg"` and `PrismaNeon` for `"neon"`, with no other branching.
+- Produces: `createDb(env: { DATABASE_URL: string }): PrismaClient` in `client.ts`, built on `PrismaNeon`.
 - Produces: `scoped(db: PrismaClient, tenantId: string)` in `scoped.ts`. It returns `{ findCustomerByIdentity(channel: string, externalId: string): Promise<Customer | null>, searchChunks(queryEmbedding: number[], queryText: string, lang: "en" | "ar", k: number): Promise<ChunkHit[]> }`, where `ChunkHit = { id: string; sourceId: string; content: string; score: number }`.
 - Produces: Prisma models `Tenant, Customer, CustomerIdentity, Conversation, Message, Source, Chunk`. Fields follow spec §7. Only these 7 in Phase 0; later phases add their own tables.
 
@@ -74,7 +72,7 @@ Schema decisions to pin:
 - `Message`: `role` enum `customer | assistant | agent | system | tool`, `content String`, `citations Json?`, `traceId String?`.
 - `Chunk`: `content String`, `lang String`, `embedding Unsupported("vector(1024)")?`, plus two generated tsvector columns added in SQL: `tsv_en` and `tsv_ar`.
 
-- [ ] **Step 1: Write the failing tests** in `packages/db/test/db.test.ts`. They run against Docker Postgres with `DB_DRIVER=pg`:
+- [ ] **Step 1: Write the failing tests** in `packages/db/test/db.test.ts`. They run against Neon `mujeeb-dev`, and each run uses random-id tenants that are deleted in `afterAll`:
 
 ```ts
 test("customer lookup is tenant-scoped", async () => {
@@ -205,7 +203,7 @@ test("reset restores seed", async () => {
 **Interfaces:**
 
 - Consumes: `createDb` (Task 2).
-- Produces: `Env` type in `env.ts` with `DATABASE_URL`, `DB_DRIVER`, `GROQ_API_KEY`, `TELCO_API_URL`, `TELCO_API_KEY`, `AI: Ai`, `CONVERSATION: DurableObjectNamespace`. Also `missingEnv(env): string[]`.
+- Produces: `Env` type in `env.ts` with `DATABASE_URL`, `GROQ_API_KEY`, `TELCO_API_URL`, `TELCO_API_KEY`, `AI: Ai`, `CONVERSATION: DurableObjectNamespace`. Also `missingEnv(env): string[]`.
 - Produces: `GET /health` → `200 {ok:true}`, or `503 {ok:false, missing:[...]}`.
 - Produces: `GET /conversations/:id/ws` (WebSocket upgrade) → forwards to `ConversationDO` named by id. The DO uses the Hibernation API (`ctx.acceptWebSocket`, `webSocketMessage`, `webSocketClose`). Phase 0 behavior: any message `{type:"ping", text}` is broadcast as `{type:"echo", text}` to all sockets on that conversation.
 - wrangler: `compatibility_flags: ["nodejs_compat"]`, DO binding `CONVERSATION` with migration `new_sqlite_classes: ["ConversationDO"]`, `ai` binding `AI`.
@@ -245,11 +243,11 @@ test("broadcast reaches other sockets and survives one closing", async () => {
 
 - Consumes: the Task 2 schema and Task 3 seed customer ids.
 - Produces: engine seed of tenant `rimal` ("Rimal Telecom", default locale `ar-AE`) and tenant `demo2` (second brand, a few customers). Engine `Customer` rows for the 20 telco customers, with `telcoCustomerId` set and a `phone` identity.
-- Produces: `pnpm setup` runs `docker compose up -d`, waits for Postgres, runs `prisma migrate deploy`, seeds, copies `.env.example` → `.dev.vars` for both workers if missing, then `wrangler d1 migrations apply --local` + seed for mock-telco. `pnpm dev` runs both workers in parallel (`pnpm -r --parallel dev`).
+- Produces: `pnpm setup` fails fast if `DATABASE_URL` is unset (pointing to the Neon signup), runs `prisma migrate deploy`, seeds (idempotent upserts), copies `.env.example` → `.dev.vars` for both workers if missing, then `wrangler d1 migrations apply --local` + seed for mock-telco. `pnpm dev` runs both workers in parallel (`pnpm -r --parallel dev`).
 
 - [ ] **Step 1:** Implement the scripts.
-- [ ] **Step 2:** Verify from a clean state: `docker compose down -v`, delete `.wrangler/` dirs, then `pnpm setup && pnpm dev`. Expected: `curl localhost:<engine>/health` → 503 listing only `GROQ_API_KEY` (until the key is set). `curl -H "x-api-key: dev" "localhost:<telco>/customers/lookup?phone=%2B971501234567"` → Fatima.
-- [ ] **Step 3:** Update the README with setup steps and prerequisites (Node LTS, pnpm, Docker).
+- [ ] **Step 2:** Verify from a clean state: run `prisma migrate reset --force` on `mujeeb-dev`, delete the `.wrangler/` dirs, then `pnpm setup && pnpm dev`. Expected: `curl localhost:<engine>/health` → 503 listing only `GROQ_API_KEY` (until the key is set). `curl -H "x-api-key: dev" "localhost:<telco>/customers/lookup?phone=%2B971501234567"` → Fatima.
+- [ ] **Step 3:** Update the README with setup steps and prerequisites (Node LTS, pnpm, free Neon account).
 - [ ] **Step 4:** Commit: `add one-command setup`.
 
 ---
@@ -278,7 +276,7 @@ The route does one representative turn:
 
 It wraps `fetch` with a counter and returns `{subrequests, steps, ms}`.
 
-- [ ] **Step 1:** Implement `spike.ts`. Deploy both workers to Workers Free with `DB_DRIVER=neon`, run `prisma migrate deploy` against Neon, and seed Neon.
+- [ ] **Step 1:** Implement `spike.ts`. Create the prod Neon project `mujeeb` (Postgres 18), run `prisma migrate deploy` against it and seed it, then deploy both workers to Workers Free.
 - [ ] **Step 2:** Run 20 turns: `for i in 1..20: curl -X POST https://<engine>/spike/turn -d '{"tenant":"rimal","phone":"+971501234567","text":"what is my balance?"}'`. Use mixed EN/AR messages.
 - [ ] **Step 3:** Read the CPU time per invocation from Workers Observability (dashboard → Worker → Observability, or `wrangler tail --format json`). Record p50/p95 CPU, the subrequest count, and any `Exceeded CPU` errors in `docs/spike-results.md`.
 - [ ] **Step 4:** Decide using the spec §23 criteria. Pass (< 10 ms CPU p95, < 40 subrequests): Prisma stays on the hot path. Fail on CPU: replace the hot-path reads/writes in the spike with raw SQL via `@neondatabase/serverless`, re-run, and record both results. If it still fails, stop and report to the owner with the numbers.

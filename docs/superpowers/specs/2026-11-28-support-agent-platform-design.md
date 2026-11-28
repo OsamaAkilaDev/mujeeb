@@ -232,7 +232,7 @@ Fictional UAE telco (name TBD; must not match a real operator). Mock API covers:
 
 ## 20. Local setup
 
-`pnpm setup` → `docker compose up -d` (Postgres 18 + pgvector), migrate, seed (tenant, customers, knowledge, eval cases), then `pnpm dev` runs engine, mock telco, and dashboard via wrangler/vite. Ollama optional for local evals. `.env.example` documents every key; all are free to obtain.
+No Docker (owner decision: too heavy on Windows/WSL). Local dev uses a separate free Neon project, `mujeeb-dev` (Postgres 18), whose `DATABASE_URL` goes in `.env`. `pnpm setup` → migrate, seed (tenant, customers, knowledge, eval cases), then `pnpm dev` runs engine, mock telco, and dashboard via wrangler/vite. Ollama optional for local evals. `.env.example` documents every key; all are free to obtain.
 
 ## 21. Phases
 
@@ -263,7 +263,7 @@ Fictional UAE telco (name TBD; must not match a real operator). Mock API covers:
 - **Live demo capacity (estimate):** Groq is about 600K tokens/day across 3 chat models, and a turn is about 7K tokens, so roughly 80–100 turns/day plus whatever Gemini adds. About 3 turns/min at peak (8K TPM per model). Target prompt size per call is about 3K tokens.
 - **Conversation DO = plain Durable Object** with the WebSocket Hibernation API, not the Agents SDK `Agent` class. Fewer moving parts; hibernation is verified free.
 - **Source of truth = Postgres.** The DO holds only ephemeral state: sockets, the in-flight turn lock, rate counters, provider cooling, and pending OTP codes. Write order: persist the message to Postgres, then broadcast. If the Postgres write fails, the turn fails visibly ("try again") and nothing is broadcast.
-- **Local DB:** Docker Postgres with `@prisma/adapter-pg` locally and `@prisma/adapter-neon` in prod, chosen in one factory by env; queries are identical. Migrations run with `prisma migrate deploy` in the deploy workflow. Custom SQL (arabic FTS config, HNSW index) lives in migration files. Mock telco D1 runs locally through wrangler's local state, seeded by the setup script.
+- **Local DB (owner decision):** a separate Neon Free project, `mujeeb-dev`, for development and tests. Each Neon project has its own 100 CU-hours, so dev work doesn't consume the demo's quota. `@prisma/adapter-neon` is used everywhere, giving one code path. Tests create random-id tenants and delete them afterwards. Migrations run with `prisma migrate deploy` in the deploy workflow. Custom SQL (arabic FTS config, HNSW index) lives in migration files. Mock telco D1 runs locally through wrangler's local state, seeded by the setup script.
 - **Eval sizing:** start with about 60 cases. Full runs (all cases plus LLM judge) run locally on Ollama. Publish triggers and CI run a 15-case smoke subset on Groq. A regression is a drop in any graded dimension versus the last published version's run.
 - **OTP:** verification is per conversation, the code expires after 5 min, 3 attempts, then a 15 min lock. Verified state is stored on the conversation in Postgres. The demo phone panel sits next to the widget on the demo page and receives the code over the same conversation WebSocket.
 - **Approvals:** the threshold is checked against the validated LLM-supplied input. On approve, the engine re-runs the policy gate (except the threshold), executes, writes the audit entry, and posts a proactive message in the conversation. On reject, the bot tells the customer and offers handoff.
