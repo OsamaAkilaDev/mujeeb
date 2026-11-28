@@ -77,17 +77,13 @@ Schema decisions to pin:
 ```ts
 test("customer lookup is tenant-scoped", async () => {
   // seed tenants A and B, each with identity (web, "fatima@example.com")
-  expect(
-    (await scoped(db, A).findCustomerByIdentity("web", "fatima@example.com"))
-      ?.tenantId,
-  ).toBe(A);
-  expect(
-    (await scoped(db, B).findCustomerByIdentity("web", "fatima@example.com"))
-      ?.tenantId,
-  ).toBe(B);
-  expect(
-    await scoped(db, A).findCustomerByIdentity("web", "nobody@example.com"),
-  ).toBeNull();
+  expect((await scoped(db, A).findCustomerByIdentity("web", "fatima@example.com"))?.tenantId).toBe(
+    A,
+  );
+  expect((await scoped(db, B).findCustomerByIdentity("web", "fatima@example.com"))?.tenantId).toBe(
+    B,
+  );
+  expect(await scoped(db, A).findCustomerByIdentity("web", "nobody@example.com")).toBeNull();
 });
 
 test("hybrid search finds vector match and arabic inflection", async () => {
@@ -166,21 +162,18 @@ test("credit is idempotent", async () => {
   expect((await a.json()).id).toBe((await b.json()).id);
   // balance decreased by exactly 25
 });
-test.each([-5, 0, "ten", 501])(
-  "rejects bad credit amount %s",
-  async (amountAed) => {
-    expect(
-      (
-        await call(
-          "POST",
-          "/credits",
-          { customerId: "c_fatima", amountAed, reason: "x" },
-          { "Idempotency-Key": `k-${amountAed}` },
-        )
-      ).status,
-    ).toBe(400);
-  },
-);
+test.each([-5, 0, "ten", 501])("rejects bad credit amount %s", async (amountAed) => {
+  expect(
+    (
+      await call(
+        "POST",
+        "/credits",
+        { customerId: "c_fatima", amountAed, reason: "x" },
+        { "Idempotency-Key": `k-${amountAed}` },
+      )
+    ).status,
+  ).toBe(400);
+});
 test("reset restores seed", async () => {
   /* credit, reset, balance back to seed value */
 });

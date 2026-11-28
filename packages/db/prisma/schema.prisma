@@ -1,0 +1,132 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Tenant {
+  id            String             @id @default(cuid())
+  slug          String             @unique
+  name          String
+  defaultLocale String             @default("ar-AE")
+  createdAt     DateTime           @default(now())
+  customers     Customer[]
+  identities    CustomerIdentity[]
+  conversations Conversation[]
+  messages      Message[]
+  sources       Source[]
+  chunks        Chunk[]
+}
+
+model Customer {
+  id              String             @id @default(cuid())
+  tenantId        String
+  tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name            String
+  telcoCustomerId String?
+  createdAt       DateTime           @default(now())
+  identities      CustomerIdentity[]
+  conversations   Conversation[]
+
+  @@index([tenantId])
+}
+
+model CustomerIdentity {
+  id         String   @id @default(cuid())
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  channel    String // web | telegram | whatsapp | phone
+  externalId String
+
+  @@unique([tenantId, channel, externalId])
+}
+
+enum ConversationStatus {
+  bot
+  waiting_human
+  human
+  closed
+}
+
+model Conversation {
+  id         String             @id @default(cuid())
+  tenantId   String
+  tenant     Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customerId String?
+  customer   Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  status     ConversationStatus @default(bot)
+  language   String?
+  dialect    String?
+  verifiedAt DateTime?
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+  messages   Message[]
+
+  @@index([tenantId])
+}
+
+enum MessageRole {
+  customer
+  assistant
+  agent
+  system
+  tool
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  tenantId       String
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           MessageRole
+  content        String
+  citations      Json?
+  traceId        String?
+  createdAt      DateTime     @default(now())
+
+  @@index([tenantId])
+  @@index([conversationId, createdAt])
+}
+
+model Source {
+  id          String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  kind        String // pdf | url | faq
+  title       String
+  url         String?
+  contentHash String?
+  status      String   @default("pending")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  chunks      Chunk[]
+
+  @@index([tenantId])
+}
+
+model Chunk {
+  id        String                    @id @default(cuid())
+  tenantId  String
+  tenant    Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sourceId  String
+  source    Source                    @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  content   String
+  lang      String
+  embedding Unsupported("vector(1024)")?
+  // generated columns + search indexes are created in the init migration's custom SQL;
+  // declared here exactly as Prisma introspects them so migrate sees no drift
+  tsvEn     Unsupported("tsvector")?  @default(dbgenerated("to_tsvector('english'::regconfig, content)")) @map("tsv_en")
+  tsvAr     Unsupported("tsvector")?  @default(dbgenerated("to_tsvector('arabic'::regconfig, content)")) @map("tsv_ar")
+  createdAt DateTime                  @default(now())
+
+  @@index([tenantId])
+  @@index([embedding], map: "Chunk_embedding_hnsw")
+  @@index([tsvEn], map: "Chunk_tsv_en_gin", type: Gin)
+  @@index([tsvAr], map: "Chunk_tsv_ar_gin", type: Gin)
+}
