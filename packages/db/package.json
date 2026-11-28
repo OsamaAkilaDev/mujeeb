@@ -10,6 +10,7 @@
   },
   "scripts": {
     "generate": "prisma generate",
+    "postinstall": "prisma generate",
     "migrate": "prisma migrate deploy",
     "test": "vitest run",
     "typecheck": "tsc -p ."

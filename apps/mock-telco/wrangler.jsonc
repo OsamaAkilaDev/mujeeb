@@ -9,8 +9,7 @@
     {
       "binding": "DB",
       "database_name": "mock-telco",
-      // replaced with the real id at deploy time (Task 6: `wrangler d1 create mock-telco`)
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "c0b04375-5fd8-4891-9158-a2dc9498ff79",
       "migrations_dir": "migrations"
     }
   ]

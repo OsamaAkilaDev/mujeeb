@@ -1,5 +1,6 @@
 // One-command local setup: `pnpm bootstrap`. Safe to re-run.
 // .env (repo root) is the single place for secrets; each Worker's .dev.vars is generated from it.
+// `pnpm bootstrap --prod` only migrates + seeds the prod database (DATABASE_URL_PROD).
 import { execSync } from "node:child_process";
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parseEnv } from "node:util";
@@ -7,7 +8,11 @@ import { customers as telcoCustomers } from "../apps/mock-telco/src/seed.ts";
 import { createDb } from "../packages/db/src/index.ts";
 
 const step = (msg: string) => console.log(`\n→ ${msg}`);
-const run = (cmd: string, cwd = ".") => execSync(cmd, { cwd, stdio: "inherit" });
+const prod = process.argv.includes("--prod");
+let databaseUrl = "";
+// DATABASE_URL in the child env wins over .env (dotenv never overrides), so --prod targets prod.
+const run = (cmd: string, cwd = ".") =>
+  execSync(cmd, { cwd, stdio: "inherit", env: { ...process.env, DATABASE_URL: databaseUrl } });
 const fail = (msg: string): never => {
   console.error(`\n✗ ${msg}`);
   process.exit(1);
@@ -19,31 +24,39 @@ if (!existsSync(".env")) {
   fail("Created .env from .env.example. Fill in DATABASE_URL (free Neon project), then re-run.");
 }
 const env = parseEnv(readFileSync(".env", "utf8")) as Record<string, string | undefined>;
-if (!env.DATABASE_URL) {
+const urlKey = prod ? "DATABASE_URL_PROD" : "DATABASE_URL";
+databaseUrl = env[urlKey] ?? "";
+if (!databaseUrl) {
   fail(
-    "DATABASE_URL is empty in .env. Create a free Neon project (neon.com) and paste its connection string.",
+    `${urlKey} is empty in .env. Create a free Neon project (neon.com) and paste its connection string.`,
   );
 }
 
-step("Writing .dev.vars for each Worker");
-const devVars = (keys: string[]) => `${keys.map((k) => `${k}=${env[k] ?? ""}`).join("\n")}\n`;
-writeFileSync(
-  "apps/engine/.dev.vars",
-  devVars(["DATABASE_URL", "GROQ_API_KEY", "TELCO_API_URL", "TELCO_API_KEY"]),
-);
-writeFileSync("apps/mock-telco/.dev.vars", devVars(["TELCO_API_KEY"]));
+if (!prod) {
+  step("Writing .dev.vars for each Worker");
+  const devVars = (keys: string[]) => `${keys.map((k) => `${k}=${env[k] ?? ""}`).join("\n")}\n`;
+  writeFileSync(
+    "apps/engine/.dev.vars",
+    devVars(["DATABASE_URL", "GROQ_API_KEY", "TELCO_API_URL", "TELCO_API_KEY"]),
+  );
+  writeFileSync("apps/mock-telco/.dev.vars", devVars(["TELCO_API_KEY"]));
+}
 
-step("Migrating Postgres and generating the Prisma client");
+step(`Migrating Postgres (${prod ? "prod" : "dev"}) and generating the Prisma client`);
 run("pnpm exec prisma migrate deploy", "packages/db");
 run("pnpm exec prisma generate", "packages/db");
 
-step("Generating Worker types and migrating the local telco D1 (it seeds itself on first request)");
-run("pnpm exec wrangler types", "apps/engine");
-run("pnpm exec wrangler types", "apps/mock-telco");
-run("pnpm exec wrangler d1 migrations apply mock-telco --local", "apps/mock-telco");
+if (!prod) {
+  step(
+    "Generating Worker types and migrating the local telco D1 (it seeds itself on first request)",
+  );
+  run("pnpm exec wrangler types", "apps/engine");
+  run("pnpm exec wrangler types", "apps/mock-telco");
+  run("pnpm exec wrangler d1 migrations apply mock-telco --local", "apps/mock-telco");
+}
 
 step("Seeding demo tenants");
-const db = createDb({ DATABASE_URL: env.DATABASE_URL as string });
+const db = createDb({ DATABASE_URL: databaseUrl });
 
 async function upsertTenant(slug: string, name: string, defaultLocale: string) {
   return db.tenant.upsert({
