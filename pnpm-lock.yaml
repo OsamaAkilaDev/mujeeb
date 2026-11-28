@@ -23,6 +23,9 @@ importers:
       '@mujeeb/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@neondatabase/serverless':
+        specifier: ^1.2.2
+        version: 1.2.2
       ai:
         specifier: ^7.0.183
         version: 7.0.183(zod@4.6.7)

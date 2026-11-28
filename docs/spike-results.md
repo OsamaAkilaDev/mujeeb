@@ -1,0 +1,35 @@
+# Phase 0 spike: does an agent turn fit Workers Free?
+
+**Date:** 2026-11-28 · **Where:** deployed `engine` Worker on Workers Free, prod Neon (eu-central-1), Groq `openai/gpt-oss-120b`
+**Turn:** 2 DB reads → bge-m3 embedding (Workers AI) → hybrid search → agent with 1 telco tool (up to 3 steps) → 1 DB write
+**Measured:** `cpuTime` per request from `wrangler tail`, 8 mixed EN/AR turns per variant (the first run had 20 turns, Prisma + LLM)
+
+| Variant                   | CPU p50 | CPU p95 | min–max | Subrequests (fetch)     |
+| ------------------------- | ------- | ------- | ------- | ----------------------- |
+| Prisma + LLM (20 turns)   | 166 ms  | 309 ms  | 28–309  | 3–9                     |
+| Prisma + LLM              | 180 ms  | 402 ms  | 32–402  | 3–6                     |
+| Prisma, no LLM            | 147 ms  | 272 ms  | 25–272  | 0 (Neon over WebSocket) |
+| Raw SQL (Neon HTTP) + LLM | 39 ms   | 52 ms   | 10–52   | 7–10                    |
+| Raw SQL, no LLM           | 10 ms   | 23 ms   | 3–23    | 4                       |
+
+**Exit criteria (spec §23): < 10 ms CPU p95 and < 40 subrequests.** Subrequests pass easily (at most 10, plus 1 Workers AI call). **CPU fails in every variant.**
+
+## Where the CPU goes
+
+- **Prisma: about 140 ms per turn.** That's its Wasm query compiler (`runtime = "workerd"`): Prisma, no LLM, at 147 ms vs raw SQL, no LLM, at 10 ms.
+- **AI SDK turn: about 30 ms** (2–3 steps, schema validation, JSON parsing): raw + LLM at 39 ms vs raw, no LLM, at 10 ms.
+- **Base (Hono, embedding, 4 SQL calls, vector serialization): about 10 ms.**
+
+## Enforcement
+
+All 52 over-limit requests returned `ok`. Cloudflare's limits page says isolates have "built-in flexibility" for Workers that "infrequently" run over, but a Worker hitting the limit "consistently" is terminated (Error 1102). Every turn here is over, so relying on that leniency is not safe.
+
+## Other findings
+
+- The workerd Prisma client bundle is 1.5 MB gzipped (the Wasm). Bundle size and startup were fine.
+- Some turns hit the 3-step cap with no final text, a prompt/loop issue for Phase 1.
+- English and Arabic replies were correct, including feminine address for Fatima.
+
+## Decision
+
+Pending the owner's choice. See the options in the session notes.

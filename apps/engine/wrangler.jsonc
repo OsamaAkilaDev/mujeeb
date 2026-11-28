@@ -6,8 +6,8 @@
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   "dev": { "port": 8787 },
-  // Phase 0 CPU measurement only — set back to "0" right after (spike calls a paid-quota LLM)
-  "vars": { "SPIKE": "1" },
+  // Phase 0 CPU measurement only (see docs/spike-results.md); off so visitors can't spend LLM quota
+  "vars": { "SPIKE": "0" },
   // Workers AI always runs remotely (even in `wrangler dev`); free plan: 10K neurons/day
   "ai": { "binding": "AI", "remote": true },
   "durable_objects": {
