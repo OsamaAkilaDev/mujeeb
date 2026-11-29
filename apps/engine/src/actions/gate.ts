@@ -2,6 +2,7 @@ import { type Action, type Prisma, scoped } from "@mujeeb/db";
 import { type JSONSchema7, jsonSchema, type Tool, tool } from "ai";
 import { z } from "zod";
 import type { AgentConfig } from "../agent/config.ts";
+import { verifyCustomer } from "../agent/otp.ts";
 import type { Deps } from "../deps.ts";
 import { searchKnowledge } from "../knowledge/ingest.ts";
 import { buildRequest, foreignRecord, pick, Refusal } from "./execute.ts";
@@ -171,6 +172,16 @@ export function toolsFor(deps: Deps, ctx: TurnCtx, actions: Action[]): Record<st
       const hits = await searchKnowledge(deps, ctx.tenantId, query, lang);
       return { untrusted_data: hits.map(({ id, content }) => ({ id, content })) };
     },
+  });
+
+  tools.verify_customer = tool({
+    description:
+      "Verify the customer before account actions. Call with their phone number to send a code to that number, then with the code they read back.",
+    inputSchema: z.object({
+      phone: z.string().max(30).optional(),
+      code: z.string().max(10).optional(),
+    }),
+    execute: (input) => verifyCustomer(deps, ctx, input),
   });
 
   tools.handoff_to_human = tool({

@@ -14,6 +14,31 @@ export function scoped(db: PrismaClient, tenantId: string) {
       });
     },
 
+    findCustomer(id: string) {
+      return db.customer.findFirst({ where: { id, tenantId } });
+    },
+
+    conversationOtp(conversationId: string) {
+      return db.conversation.findFirst({
+        where: { id: conversationId, tenantId },
+        select: { otpLockedUntil: true },
+      });
+    },
+
+    lockOtp(conversationId: string, until: Date) {
+      return db.conversation.updateMany({
+        where: { id: conversationId, tenantId },
+        data: { otpLockedUntil: until },
+      });
+    },
+
+    markVerified(conversationId: string, customerId: string) {
+      return db.conversation.updateMany({
+        where: { id: conversationId, tenantId },
+        data: { customerId, verifiedAt: new Date() },
+      });
+    },
+
     publishedConfig() {
       return db.configVersion.findFirst({
         where: { tenantId, status: "published" },

@@ -21,6 +21,7 @@ const fetchSpy = vi.fn(async (_url: string | URL | Request, _init?: RequestInit)
 const deps = {
   db,
   embed: async () => [],
+  emit: () => {},
   fetch: fetchSpy as unknown as typeof fetch,
   env: { TELCO_API_URL: "http://telco.test", TELCO_API_KEY: "k" },
 } satisfies Deps;
