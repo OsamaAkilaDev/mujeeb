@@ -4,8 +4,10 @@
 import { execSync } from "node:child_process";
 import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { parseEnv } from "node:util";
+import { parseConfig } from "../apps/engine/src/agent/config.ts";
 import { customers as telcoCustomers } from "../apps/mock-telco/src/seed.ts";
 import { createDb } from "../packages/db/src/index.ts";
+import { rimalConfig, wadiConfig } from "./configs.ts";
 
 const step = (msg: string) => console.log(`\n→ ${msg}`);
 const prod = process.argv.includes("--prod");
@@ -107,6 +109,23 @@ for (const [name, phone] of [
 ] as const) {
   await upsertCustomer(wadi.id, name, phone);
 }
+
+// One published AgentConfig per tenant: unchanged -> leave; changed -> archive old, publish new.
+async function publishConfig(tenantId: string, raw: unknown) {
+  const config = parseConfig(raw);
+  const current = await db.configVersion.findFirst({
+    where: { tenantId, status: "published" },
+    orderBy: { createdAt: "desc" },
+  });
+  if (current && JSON.stringify(parseConfig(current.config)) === JSON.stringify(config)) return;
+  await db.configVersion.updateMany({
+    where: { tenantId, status: "published" },
+    data: { status: "archived" },
+  });
+  await db.configVersion.create({ data: { tenantId, status: "published", config } });
+}
+await publishConfig(rimal.id, rimalConfig);
+await publishConfig(wadi.id, wadiConfig);
 
 // Knowledge docs -> pending Sources; the engine's cron sweep indexes them. Changed content re-queues.
 for (const file of readdirSync("scripts/knowledge").filter((f) => f.endsWith(".md"))) {
