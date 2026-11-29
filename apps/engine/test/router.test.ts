@@ -1,7 +1,7 @@
-import { APICallError, generateText } from "ai";
+import { APICallError, generateText, RetryError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, expect, test } from "vitest";
-import { resetCooling, withFallback } from "../src/llm/router.ts";
+import { modelChain, resetCooling, withFallback } from "../src/llm/router.ts";
 
 beforeEach(resetCooling);
 
@@ -37,10 +37,36 @@ test("falls through to the next model on 429 and skips the cooling one", async (
   const run = () =>
     withFallback(
       chain,
-      async (lm) => (await generateText({ model: lm, prompt: "hi", maxRetries: 0 })).text,
+      async (lm, opts) => (await generateText({ model: lm, prompt: "hi", ...opts })).text,
     );
 
   expect(await run()).toBe("ok");
   expect(await run()).toBe("ok");
   expect(primaryCalls).toBe(1); // second call skipped the cooling primary
+});
+
+const err429 = new APICallError({
+  message: "rl",
+  url: "x",
+  requestBodyValues: {},
+  statusCode: 429,
+});
+const fake = (id: string) => ({ provider: "p", model: id, lm: {} as never });
+
+test("RetryError-wrapped 429 still moves on", async () => {
+  const chain = [fake("r1"), fake("r2")];
+  const out = await withFallback(chain, async (_lm, _o) => {
+    if (_lm === chain[0]?.lm)
+      throw new RetryError({ message: "retries", reason: "maxRetriesExceeded", errors: [err429] });
+    return "ok";
+  });
+  expect(out).toBe("ok");
+});
+
+test("BYOK cooling is per key, not shared across tenants", async () => {
+  const env = { GROQ_API_KEY: "" };
+  const a = modelChain(env, "small", "key-A");
+  const b = modelChain(env, "small", "key-B");
+  expect(a[0]?.coolId).not.toBe(b[0]?.coolId);
+  expect(a[0]?.coolId).not.toContain("key-A");
 });

@@ -1,10 +1,18 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createGroq } from "@ai-sdk/groq";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import { APICallError, type LanguageModel } from "ai";
+import { APICallError, type LanguageModel, RetryError } from "ai";
 
 export type Tier = "small" | "main";
-export type ChainEntry = { provider: string; model: string; lm: LanguageModel };
+export type ChainEntry = {
+  provider: string;
+  model: string;
+  lm: LanguageModel;
+  /** Cooling key override. BYOK entries embed a key hash so tenants never share cooling. Default provider:model. */
+  coolId?: string;
+};
+/** Router owns retry policy: spread into generateText/streamText/generateObject. */
+export type CallOpts = { maxRetries: 0 };
 export type AttemptInfo = {
   provider: string;
   model: string;
@@ -19,6 +27,20 @@ const GROQ_MAIN = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"];
 const GEMINI_MODEL = "gemini-2.5-flash";
 const OPENROUTER_MODEL = "google/gemma-4-31b-it:free";
 
+// Non-reversible 53-bit hash (cyrb53); the raw key never lands in the cooling map.
+const hash = (str: string) => {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+};
+
 type RouterEnv = { GROQ_API_KEY: string; GEMINI_API_KEY?: string; OPENROUTER_API_KEY?: string };
 
 /** BYOK key (if set) → Groq models in order → Gemini → OpenRouter. Providers without a key are skipped. */
@@ -27,7 +49,13 @@ export const modelChain = (env: RouterEnv, tier: Tier, byokGroqKey?: string): Ch
   const chain: ChainEntry[] = [];
   const groq = (provider: string, apiKey: string) => {
     const g = createGroq({ apiKey });
-    for (const model of groqModels) chain.push({ provider, model, lm: g(model) });
+    for (const model of groqModels)
+      chain.push({
+        provider,
+        model,
+        lm: g(model),
+        coolId: provider === "groq-byok" ? `${provider}:${hash(apiKey)}:${model}` : undefined,
+      });
   };
   if (byokGroqKey) groq("groq-byok", byokGroqKey);
   if (env.GROQ_API_KEY) groq("groq", env.GROQ_API_KEY);
@@ -57,6 +85,8 @@ const retryAfterMs = (e: APICallError) => {
   return Number.isFinite(s) && s > 0 ? s * 1000 : DEFAULT_COOLDOWN_MS;
 };
 
+const unwrap = (e: unknown) => (RetryError.isInstance(e) ? e.lastError : e);
+
 const shouldMoveOn = (e: unknown): boolean => {
   if (e instanceof Error && (e.name === "AbortError" || e.name === "TimeoutError")) return true;
   if (!APICallError.isInstance(e)) return false;
@@ -68,21 +98,22 @@ const shouldMoveOn = (e: unknown): boolean => {
 /** Tries each non-cooling entry in order. Moves on for 429/5xx/timeout/model-not-found; rethrows anything else. */
 export const withFallback = async <T>(
   chain: ChainEntry[],
-  call: (lm: LanguageModel) => Promise<T>,
+  call: (lm: LanguageModel, opts: CallOpts) => Promise<T>,
   onAttempt?: (info: AttemptInfo) => void,
 ): Promise<T> => {
   let last: unknown = new Error("no LLM provider available");
-  for (const { provider, model, lm } of chain) {
-    const key = `${provider}:${model}`;
+  for (const { provider, model, lm, coolId } of chain) {
+    const key = coolId ?? `${provider}:${model}`;
     if ((cooling.get(key) ?? 0) > Date.now()) continue;
     const t0 = Date.now();
     try {
-      const out = await call(lm);
+      const out = await call(lm, { maxRetries: 0 });
       onAttempt?.({ provider, model, ms: Date.now() - t0, ok: true });
       return out;
-    } catch (e) {
+    } catch (raw) {
+      const e = unwrap(raw);
       onAttempt?.({ provider, model, ms: Date.now() - t0, ok: false, error: String(e) });
-      if (!shouldMoveOn(e)) throw e;
+      if (!shouldMoveOn(e)) throw raw;
       if (APICallError.isInstance(e) && e.statusCode === 429)
         cooling.set(key, Date.now() + retryAfterMs(e));
       last = e;
