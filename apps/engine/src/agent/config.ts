@@ -21,7 +21,17 @@ export const AgentConfig = z.object({
     blocked: z.array(z.object({ topic: z.string(), reply: bilingual })),
   }),
   hours: z.object({
-    tz: z.string().default("Asia/Dubai"),
+    tz: z
+      .string()
+      .default("Asia/Dubai")
+      .refine((tz) => {
+        try {
+          new Intl.DateTimeFormat("en-US", { timeZone: tz });
+          return true;
+        } catch {
+          return false;
+        }
+      }, "Unknown IANA timezone"),
     schedule: z.partialRecord(z.enum(["sun", "mon", "tue", "wed", "thu", "fri", "sat"]), day),
     outOfHours: z.enum(["bot_only", "callback"]),
   }),
