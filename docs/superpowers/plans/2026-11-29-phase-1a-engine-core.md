@@ -7,12 +7,14 @@
 **Architecture:** The turn runs inside the conversation's Durable Object (`webSocketMessage`), serialized per conversation. External effects go through one `Deps` object (db, fetch, embed, models), so tests swap in fakes without new abstractions. Actions are rows in Postgres, and every tool call passes one policy gate. Postgres is the source of truth; the DO only holds sockets, the turn lock, and pending OTPs.
 
 **Tech Stack:**
+
 - Existing stack: Hono, Durable Objects (Hibernation API), Prisma 7 (workerd client) and Neon, Workers AI `@cf/baai/bge-m3`, AI SDK `ai` with `@ai-sdk/groq`, Vitest with `@cloudflare/vitest-plugin`.
 - New: `@ai-sdk/google`, `@openrouter/ai-sdk-provider`, Cron Trigger.
 
 **Spec:** `docs/superpowers/specs/2026-11-28-support-agent-platform-design.md`, sections 7–12, 14, 17 and 23.
 
 **Split (author's call):** spec Phase 1 is divided into two plans.
+
 - **1a (this plan):** the engine core.
 - **1b (next plan):**
   - Web widget (RTL, streaming), demo page and demo phone panel.
@@ -21,6 +23,7 @@
   - Deploy.
 
 **Deferred, with a phase each** (YAGNI until their UI exists):
+
 - **Phase 3:** the approve/reject endpoint, which re-runs the gate (spec §23) and arrives with the inbox. BYOK provider keys per tenant, set in Settings.
 - **Phase 4:** knowledge-gap logging and the after-turn analysis (sentiment, auto-escalation). In 1a, escalation rules reach the model through the prompt and the `handoff_to_human` tool.
 
@@ -56,12 +59,14 @@
 ### Task 1: Schema for config, actions, audit and traces
 
 **Files:**
+
 - Modify: `packages/db/prisma/schema.prisma`
 - Create: a migration via `prisma migrate dev --create-only`, then `migrate deploy`.
 - Modify: `packages/db/src/scoped.ts`
 - Test: `packages/db/test/db.test.ts`
 
 **Interfaces:**
+
 - **Produces these models:**
   - `ConfigVersion` (id, tenantId, status `draft|published|archived`, config Json, createdAt).
   - `Action`: id, tenantId, name (unique per tenant), description, method, urlTemplate, authEnv (the env var holding the key), inputSchema Json (JSON Schema), outputFields `String[]`, kind `read|write`, requiresOtp, idempotent, approvalField?, approvalMax? (Decimal), enabled.
@@ -89,6 +94,7 @@
 ### Task 2: Knowledge ingest (normalize, chunk, embed)
 
 **Files:**
+
 - Create: `apps/engine/src/knowledge/normalize.ts`, `chunk.ts`, `ingest.ts`, and `apps/engine/src/deps.ts` (`Deps` starts as `{ db, embed }`; later tasks add fields)
 - Modify: `apps/engine/src/index.ts` (add the `scheduled` handler)
 - Modify: `apps/engine/wrangler.jsonc` (`triggers.crons: ["*/5 * * * *"]`)
@@ -96,6 +102,7 @@
 - Test: `apps/engine/test/knowledge.test.ts`
 
 **Interfaces:**
+
 - **Produces:**
   - `type Deps = { db; embed(texts: string[]): Promise<number[][]> }` and `depsFromEnv(env)` in `deps.ts`.
   - `normalizeArabic(text: string): string`. It unifies أ/إ/آ→ا, ة→ه and ى→ي, and strips tatweel and diacritics (U+064B–U+0652).
@@ -117,11 +124,13 @@
 ### Task 3: LLM router with fallback
 
 **Files:**
+
 - Create: `apps/engine/src/llm/router.ts`
 - Modify: `apps/engine/src/env.ts` (optional `GEMINI_API_KEY` and `OPENROUTER_API_KEY`, plus `.env.example` entries saying where to get each)
 - Test: `apps/engine/test/router.test.ts`
 
 **Interfaces:**
+
 - **Produces:**
   - `type Tier = "small" | "main"`.
   - `modelChain(env, tier, byokGroqKey?): { provider: string; model: string; lm: LanguageModel }[]`. The order is: BYOK key (if set) → Groq models in rotation → Gemini → OpenRouter.
@@ -138,11 +147,13 @@
 ### Task 4: Agent config and prompt
 
 **Files:**
+
 - Create: `apps/engine/src/agent/config.ts` (Zod schema and default) and `apps/engine/src/agent/prompt.ts`
 - Modify: `scripts/bootstrap.ts` (a published config for `rimal`, in Arabic and English, and one for `wadi`, in English)
 - Test: `apps/engine/test/prompt.test.ts`
 
 **Interfaces:**
+
 - **Produces `AgentConfig`,** the Zod type for spec §9:
   - persona: name, tone, formality, emoji, disclosure `{en, ar}`.
   - languages: enabled, default, mirrorDialect.
@@ -171,23 +182,25 @@
 ### Task 5: Actions, policy gate and audit
 
 **Files:**
+
 - Create: `apps/engine/src/actions/gate.ts`, `execute.ts`, `mask.ts`
 - Modify: `scripts/bootstrap.ts` (seed Rimal actions, listed below)
 - Test: `apps/engine/test/gate.test.ts`
 
 **Seeded actions** (each maps to an existing telco route):
 
-| Action | Kind | Route | Notes |
-|---|---|---|---|
-| `get_account` | read | `GET /customers/{customer}` | OTP |
-| `list_bills` | read | `GET /customers/{customer}/bills` | OTP |
-| `order_status` | read | `GET /orders/{id}` | OTP |
-| `check_outage` | read | `GET /outages?area=` | No OTP |
-| `book_appointment` | write | `POST /appointments` | |
-| `create_ticket` | write | `POST /tickets` | |
-| `apply_credit` | write | `POST /credits` | `approvalField: "amountAed"`, `approvalMax: 50` |
+| Action             | Kind  | Route                             | Notes                                           |
+| ------------------ | ----- | --------------------------------- | ----------------------------------------------- |
+| `get_account`      | read  | `GET /customers/{customer}`       | OTP                                             |
+| `list_bills`       | read  | `GET /customers/{customer}/bills` | OTP                                             |
+| `order_status`     | read  | `GET /orders/{id}`                | OTP                                             |
+| `check_outage`     | read  | `GET /outages?area=`              | No OTP                                          |
+| `book_appointment` | write | `POST /appointments`              |                                                 |
+| `create_ticket`    | write | `POST /tickets`                   |                                                 |
+| `apply_credit`     | write | `POST /credits`                   | `approvalField: "amountAed"`, `approvalMax: 50` |
 
 **Interfaces:**
+
 - **Consumes:** the `Action` and `ActionCall` models (Task 1), and `deps.fetch`.
 - **Produces `type TurnCtx = { tenantId; conversationId; config: AgentConfig; verifiedCustomer?: { id; telcoCustomerId; name }; storage: DurableObjectStorage }`.** Tasks 6–8 use it.
 - **Produces `runAction(deps, ctx: TurnCtx, action: Action, input: unknown): Promise<{ status; data?: Record<string, unknown>; message?: string }>`.** It runs the spec §10 gate in order:
@@ -219,10 +232,12 @@
 ### Task 6: OTP verification
 
 **Files:**
+
 - Create: `apps/engine/src/agent/otp.ts`
 - Test: `apps/engine/test/otp.test.ts`
 
 **Interfaces:**
+
 - **Produces the `verify_customer` tool.**
   - **`{ phone }` without a code:** it looks the customer up by phone identity (tenant-scoped). It stores `{customerId, codeHash, expiresAt, attempts: 0}` in DO storage, and emits `{type: "otp", code}` over the conversation socket for the demo phone panel (spec §23). It returns "code sent". The reply is the same whether or not the phone is known, so nothing is enumerated.
   - **`{ code }`:** it compares with a constant-time check. On a match, it sets `Conversation.customerId` and `verifiedAt` in Postgres, then clears the pending OTP. After the 3rd miss, it sets `otpLockedUntil = now + 15 min`.
@@ -240,11 +255,13 @@
 ### Task 7: Turn pipeline
 
 **Files:**
+
 - Create: `apps/engine/src/agent/turn.ts`
 - Modify: `apps/engine/src/deps.ts`
 - Test: `apps/engine/test/turn.test.ts`
 
 **Interfaces:**
+
 - **Extends `Deps` (Task 2) to `{ db; embed; fetch; chain(tier); span(s): void; emit(event): void }`.** `chain` wraps Task 3's `modelChain`. Tests pass fakes.
 - **Produces `runTurn(deps, conversationId, text): Promise<void>`.** It runs spec §11, steps 2–8:
   1. **Guard:** prompt-guard on `text`. If it is flagged, send the safe reply, log a `Span` (kind `guard`), and stop.
@@ -270,12 +287,14 @@
 ### Task 8: Conversations API, WebSocket auth and the DO turn
 
 **Files:**
+
 - Modify: `apps/engine/src/index.ts`, `apps/engine/src/conversation-do.ts`, `apps/engine/src/env.ts` (add `SESSION_SECRET` and `ADMIN_KEY`)
 - Modify: `scripts/bootstrap.ts` (generate both into `.env` if missing; never print them)
 - Create: `scripts/chat.ts`. This is `pnpm chat <tenant> [phone]`, a terminal client for local end-to-end checks before the widget.
 - Test: `apps/engine/test/conversation.test.ts` (rewrite the echo tests)
 
 **Interfaces:**
+
 - **Produces `POST /v1/:tenant/conversations`.**
   - Body: `{ channel: "web", configVersionId? }`. `configVersionId` (sandbox, using a draft config) requires `x-admin-key`.
   - It creates a `Conversation` and returns `{ id, token }`, where `token = base64url(HMAC-SHA256(SESSION_SECRET, id))`.
