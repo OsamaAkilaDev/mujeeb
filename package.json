@@ -8,6 +8,7 @@
   },
   "scripts": {
     "bootstrap": "tsx scripts/bootstrap.ts",
+    "chat": "tsx scripts/chat.ts",
     "dev": "pnpm -r --parallel dev",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",

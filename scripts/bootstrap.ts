@@ -2,7 +2,15 @@
 // .env (repo root) is the single place for secrets; each Worker's .dev.vars is generated from it.
 // `pnpm bootstrap --prod` only migrates + seeds the prod database (DATABASE_URL_PROD).
 import { execSync } from "node:child_process";
-import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { parseEnv } from "node:util";
 import { parseConfig } from "../apps/engine/src/agent/config.ts";
 import { customers as telcoCustomers } from "../apps/mock-telco/src/seed.ts";
@@ -35,6 +43,14 @@ if (!databaseUrl) {
 }
 
 if (!prod) {
+  // Generated once and kept in .env; never printed.
+  for (const key of ["SESSION_SECRET", "ADMIN_KEY"]) {
+    if (env[key]) continue;
+    env[key] = randomBytes(32).toString("base64url");
+    appendFileSync(".env", `\n${key}=${env[key]}\n`);
+    console.log(`  Generated ${key} in .env`);
+  }
+
   step("Writing .dev.vars for each Worker");
   const devVars = (keys: string[]) => `${keys.map((k) => `${k}=${env[k] ?? ""}`).join("\n")}\n`;
   writeFileSync(
@@ -46,6 +62,8 @@ if (!prod) {
       "OPENROUTER_API_KEY",
       "TELCO_API_URL",
       "TELCO_API_KEY",
+      "SESSION_SECRET",
+      "ADMIN_KEY",
     ]),
   );
   writeFileSync("apps/mock-telco/.dev.vars", devVars(["TELCO_API_KEY"]));

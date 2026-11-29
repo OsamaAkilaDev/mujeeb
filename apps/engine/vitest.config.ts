@@ -18,6 +18,8 @@ export default defineConfig({
           GROQ_API_KEY: "test",
           TELCO_API_URL: "http://telco.test",
           TELCO_API_KEY: "test",
+          SESSION_SECRET: "test-session-secret",
+          ADMIN_KEY: "test-admin-key",
         },
       },
     }),

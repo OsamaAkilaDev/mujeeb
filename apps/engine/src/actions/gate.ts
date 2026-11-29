@@ -214,6 +214,7 @@ export function toolsFor(deps: Deps, ctx: TurnCtx, actions: Action[]): Record<st
         input: json({ reason }),
         status: "ok",
       });
+      deps.emit({ type: "status", status: "waiting_human" });
       return { status: "ok", message: "A human agent will take over shortly." };
     },
   });

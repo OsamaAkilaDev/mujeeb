@@ -39,6 +39,10 @@ export function scoped(db: PrismaClient, tenantId: string) {
       });
     },
 
+    createConversation(data: { channel: string; configVersionId?: string }) {
+      return db.conversation.create({ data: { ...data, tenantId }, select: { id: true } });
+    },
+
     configVersion(id: string) {
       return db.configVersion.findFirst({ where: { id, tenantId } });
     },
