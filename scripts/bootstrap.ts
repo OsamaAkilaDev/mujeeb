@@ -37,7 +37,14 @@ if (!prod) {
   const devVars = (keys: string[]) => `${keys.map((k) => `${k}=${env[k] ?? ""}`).join("\n")}\n`;
   writeFileSync(
     "apps/engine/.dev.vars",
-    devVars(["DATABASE_URL", "GROQ_API_KEY", "TELCO_API_URL", "TELCO_API_KEY"]),
+    devVars([
+      "DATABASE_URL",
+      "GROQ_API_KEY",
+      "GEMINI_API_KEY",
+      "OPENROUTER_API_KEY",
+      "TELCO_API_URL",
+      "TELCO_API_KEY",
+    ]),
   );
   writeFileSync("apps/mock-telco/.dev.vars", devVars(["TELCO_API_KEY"]));
 }

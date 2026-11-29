@@ -9,8 +9,10 @@
     "types": "wrangler types"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.128",
     "@ai-sdk/groq": "^4.0.88",
     "@mujeeb/db": "workspace:*",
+    "@openrouter/ai-sdk-provider": "^3.1.0",
     "ai": "^7.0.183",
     "hono": "^4.13.23",
     "zod": "^4.6.7"
