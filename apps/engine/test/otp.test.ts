@@ -20,6 +20,8 @@ const deps: Deps = {
   embed: async () => [],
   fetch,
   emit: (e) => void (e.type === "otp" && sent.push(e.code as string)),
+  chain: () => [],
+  waitUntil: () => {},
   env: { TELCO_API_URL: "http://telco.test" },
 };
 const store = new Map<string, unknown>();

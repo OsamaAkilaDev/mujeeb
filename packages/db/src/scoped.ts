@@ -39,6 +39,24 @@ export function scoped(db: PrismaClient, tenantId: string) {
       });
     },
 
+    configVersion(id: string) {
+      return db.configVersion.findFirst({ where: { id, tenantId } });
+    },
+
+    addMessage(row: {
+      conversationId: string;
+      role: "customer" | "assistant";
+      content: string;
+      citations?: string[];
+      traceId?: string;
+    }) {
+      return db.message.create({ data: { ...row, tenantId } });
+    },
+
+    addSpans(rows: Omit<Prisma.SpanCreateManyInput, "tenantId">[]) {
+      return db.span.createMany({ data: rows.map((r) => ({ ...r, tenantId })) });
+    },
+
     publishedConfig() {
       return db.configVersion.findFirst({
         where: { tenantId, status: "published" },
@@ -53,7 +71,7 @@ export function scoped(db: PrismaClient, tenantId: string) {
     async recentMessages(conversationId: string, n: number) {
       const rows = await db.message.findMany({
         where: { tenantId, conversationId },
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: n,
       });
       return rows.reverse();

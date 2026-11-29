@@ -23,6 +23,8 @@ const deps = {
   embed: async () => [],
   emit: () => {},
   fetch: fetchSpy as unknown as typeof fetch,
+  chain: () => [],
+  waitUntil: () => {},
   env: { TELCO_API_URL: "http://telco.test", TELCO_API_KEY: "k" },
 } satisfies Deps;
 

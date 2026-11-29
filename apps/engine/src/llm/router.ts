@@ -3,7 +3,8 @@ import { createGroq } from "@ai-sdk/groq";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { APICallError, type LanguageModel, RetryError } from "ai";
 
-export type Tier = "small" | "main";
+/** `guard` is the prompt-guard classifier: Groq only, no fallbacks. */
+export type Tier = "small" | "main" | "guard";
 export type ChainEntry = {
   provider: string;
   model: string;
@@ -24,6 +25,7 @@ export type AttemptInfo = {
 // Model IDs verified 2026-11-29 (Groq docs, OpenRouter /models, Google docs). Config overrides: Task 4.
 const GROQ_SMALL = ["openai/gpt-oss-20b"];
 const GROQ_MAIN = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"];
+const GROQ_GUARD = ["meta-llama/llama-prompt-guard-2-86m"];
 const GEMINI_MODEL = "gemini-2.5-flash";
 const OPENROUTER_MODEL = "google/gemma-4-31b-it:free";
 
@@ -45,7 +47,7 @@ type RouterEnv = { GROQ_API_KEY: string; GEMINI_API_KEY?: string; OPENROUTER_API
 
 /** BYOK key (if set) → Groq models in order → Gemini → OpenRouter. Providers without a key are skipped. */
 export const modelChain = (env: RouterEnv, tier: Tier, byokGroqKey?: string): ChainEntry[] => {
-  const groqModels = tier === "small" ? GROQ_SMALL : GROQ_MAIN;
+  const groqModels = { small: GROQ_SMALL, main: GROQ_MAIN, guard: GROQ_GUARD }[tier];
   const chain: ChainEntry[] = [];
   const groq = (provider: string, apiKey: string) => {
     const g = createGroq({ apiKey });
@@ -59,6 +61,7 @@ export const modelChain = (env: RouterEnv, tier: Tier, byokGroqKey?: string): Ch
   };
   if (byokGroqKey) groq("groq-byok", byokGroqKey);
   if (env.GROQ_API_KEY) groq("groq", env.GROQ_API_KEY);
+  if (tier === "guard") return chain;
   if (env.GEMINI_API_KEY)
     chain.push({
       provider: "gemini",
