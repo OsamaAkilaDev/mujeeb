@@ -1,5 +1,8 @@
+import { scoped } from "@mujeeb/db";
 import { Hono } from "hono";
+import { depsFromEnv } from "./deps.ts";
 import { missingEnv } from "./env.ts";
+import { indexSource } from "./knowledge/ingest.ts";
 
 export { ConversationDO } from "./conversation-do.ts";
 
@@ -21,4 +24,19 @@ app.get("/conversations/:id/ws", async (c) => {
   return stub.fetch(c.req.raw);
 });
 
-export default app;
+/** Cron sweep: index every pending source; one failure marks that source "error" and moves on. */
+async function scheduled(_event: ScheduledController, env: Env) {
+  const deps = depsFromEnv(env);
+  for (const { id: tenantId } of await deps.db.tenant.findMany({ select: { id: true } })) {
+    for (const source of await scoped(deps.db, tenantId).pendingSources()) {
+      try {
+        await indexSource(deps, tenantId, source);
+      } catch (err) {
+        console.error(`index failed: ${source.title}`, err);
+        await deps.db.source.update({ where: { id: source.id }, data: { status: "error" } });
+      }
+    }
+  }
+}
+
+export default { fetch: app.fetch, scheduled };

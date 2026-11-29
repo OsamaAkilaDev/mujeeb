@@ -2,7 +2,7 @@
 // .env (repo root) is the single place for secrets; each Worker's .dev.vars is generated from it.
 // `pnpm bootstrap --prod` only migrates + seeds the prod database (DATABASE_URL_PROD).
 import { execSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import { customers as telcoCustomers } from "../apps/mock-telco/src/seed.ts";
 import { createDb } from "../packages/db/src/index.ts";
@@ -99,6 +99,18 @@ for (const [name, phone] of [
   ["Grace Lee", "+971582223344"],
 ] as const) {
   await upsertCustomer(wadi.id, name, phone);
+}
+
+// Knowledge docs -> pending Sources; the engine's cron sweep indexes them. Changed content re-queues.
+for (const file of readdirSync("scripts/knowledge").filter((f) => f.endsWith(".md"))) {
+  const content = readFileSync(`scripts/knowledge/${file}`, "utf8");
+  const title = file.replace(/\.md$/, "");
+  const existing = await db.source.findFirst({ where: { tenantId: rimal.id, title } });
+  if (!existing) {
+    await db.source.create({ data: { tenantId: rimal.id, kind: "faq", title, content } });
+  } else if (existing.content !== content) {
+    await db.source.update({ where: { id: existing.id }, data: { content, status: "pending" } });
+  }
 }
 
 const counts = await Promise.all([db.tenant.count(), db.customer.count()]);
