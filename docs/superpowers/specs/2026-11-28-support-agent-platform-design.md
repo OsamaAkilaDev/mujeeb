@@ -232,7 +232,7 @@ Fictional UAE telco (name TBD; must not match a real operator). Mock API covers:
 
 ## 20. Local setup
 
-No Docker (owner decision: too heavy on Windows/WSL). Local dev uses a separate free Neon project, `mujeeb-dev` (Postgres 18), whose `DATABASE_URL` goes in `.env`. `pnpm setup` → migrate, seed (tenant, customers, knowledge, eval cases), then `pnpm dev` runs engine, mock telco, and dashboard via wrangler/vite. Ollama optional for local evals. `.env.example` documents every key; all are free to obtain.
+No Docker (owner decision: too heavy on Windows/WSL). Local dev uses a separate free Neon project, `mujeeb-dev` (Postgres 18), whose `DATABASE_URL` goes in `.env`. `pnpm bootstrap` → migrate, seed (tenant, customers, knowledge, eval cases), then `pnpm dev` runs engine, mock telco, and dashboard via wrangler/vite. Ollama optional for local evals. `.env.example` documents every key; all are free to obtain.
 
 ## 21. Phases
 

@@ -1,6 +1,5 @@
 import { Hono } from "hono";
 import { missingEnv } from "./env.ts";
-import spike from "./spike.ts";
 
 export { ConversationDO } from "./conversation-do.ts";
 
@@ -21,9 +20,5 @@ app.get("/conversations/:id/ws", async (c) => {
   const stub = c.env.CONVERSATION.get(c.env.CONVERSATION.idFromName(id));
   return stub.fetch(c.req.raw);
 });
-
-// Phase 0 spike (SPIKE=1 only)
-app.use("/spike/*", async (c, next) => ((c.env.SPIKE as string) === "1" ? next() : c.notFound()));
-app.route("/", spike);
 
 export default app;

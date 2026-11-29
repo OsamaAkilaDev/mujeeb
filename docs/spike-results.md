@@ -43,3 +43,5 @@ All 52 over-limit requests returned `ok`. Cloudflare's limits page says isolates
 
 - Watch Workers observability for Error 1102 / `exceededCpu` outcomes.
 - If they appear, fall back in this order: raw SQL on the turn hot path (about 140 ms saved cold), then a thin Groq loop instead of the AI SDK, then the Vercel hybrid.
+
+The spike code (`apps/engine/src/spike.ts`) was removed after this decision; it is in git history at `98565eb`.

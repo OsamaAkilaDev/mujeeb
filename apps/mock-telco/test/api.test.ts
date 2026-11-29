@@ -43,7 +43,21 @@ test("credit is idempotent", async () => {
   expect(await balance()).toBe(before - 25);
 });
 
-test.each([-5, 0, "ten", 501])("rejects bad credit amount %s", async (amountAed) => {
+test("reused Idempotency-Key with a different body is rejected", async () => {
+  const before = await balance();
+  const key = { "Idempotency-Key": "k-reuse" };
+  await call("POST", "/credits", { customerId: "c_fatima", amountAed: 10, reason: "a" }, key);
+  const r = await call(
+    "POST",
+    "/credits",
+    { customerId: "c_fatima", amountAed: 50, reason: "a" },
+    key,
+  );
+  expect(r.status).toBe(422);
+  expect(await balance()).toBe(before - 10);
+});
+
+test.each([-5, 0, "ten", 501, 0.001])("rejects bad credit amount %s", async (amountAed) => {
   const r = await call(
     "POST",
     "/credits",

@@ -1,5 +1,14 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { Credit, CustomerId, customerExists, json, newApp, newId, notFound } from "../schemas.ts";
+import {
+  Credit,
+  CustomerId,
+  customerExists,
+  ErrorBody,
+  json,
+  newApp,
+  newId,
+  notFound,
+} from "../schemas.ts";
 
 const app = newApp();
 const MAX_CREDIT_AED = 500;
@@ -18,7 +27,7 @@ app.openapi(
           "application/json": {
             schema: z.object({
               customerId: CustomerId,
-              amountAed: z.number().positive().max(MAX_CREDIT_AED),
+              amountAed: z.number().positive().max(MAX_CREDIT_AED).multipleOf(0.01),
               reason: z.string().min(1).max(200),
             }),
           },
@@ -28,6 +37,7 @@ app.openapi(
     responses: {
       201: json(Credit, "Applied (or the original result for a repeated key)"),
       404: notFound,
+      422: json(ErrorBody, "Idempotency-Key reused with a different body"),
     },
   }),
   async (c) => {
@@ -41,10 +51,16 @@ app.openapi(
       return prior ? (JSON.parse(prior.response) as z.infer<typeof Credit>) : null;
     };
 
-    const prior = await replay();
-    if (prior) return c.json(prior, 201);
-
     const { customerId, amountAed, reason } = c.req.valid("json");
+    // A key replays only the request it was first used for; anything else is a caller bug.
+    const answer = (p: z.infer<typeof Credit>) =>
+      p.customerId === customerId && p.amountAed === amountAed && p.reason === reason
+        ? c.json(p, 201)
+        : c.json({ error: "Idempotency-Key reused with a different body" }, 422);
+
+    const prior = await replay();
+    if (prior) return answer(prior);
+
     if (!(await customerExists(db, customerId)))
       return c.json({ error: "customer not found" }, 404);
 
@@ -72,7 +88,7 @@ app.openapi(
       ]);
     } catch (err) {
       const raced = await replay();
-      if (raced) return c.json(raced, 201);
+      if (raced) return answer(raced);
       throw err;
     }
     return c.json(credit, 201);

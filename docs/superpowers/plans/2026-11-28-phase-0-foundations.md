@@ -236,10 +236,10 @@ test("broadcast reaches other sockets and survives one closing", async () => {
 
 - Consumes: the Task 2 schema and Task 3 seed customer ids.
 - Produces: engine seed of tenant `rimal` ("Rimal Telecom", default locale `ar-AE`) and tenant `demo2` (second brand, a few customers). Engine `Customer` rows for the 20 telco customers, with `telcoCustomerId` set and a `phone` identity.
-- Produces: `pnpm setup` fails fast if `DATABASE_URL` is unset (pointing to the Neon signup), runs `prisma migrate deploy`, seeds (idempotent upserts), copies `.env.example` → `.dev.vars` for both workers if missing, then `wrangler d1 migrations apply --local` + seed for mock-telco. `pnpm dev` runs both workers in parallel (`pnpm -r --parallel dev`).
+- Produces: `pnpm bootstrap` fails fast if `DATABASE_URL` is unset (pointing to the Neon signup), runs `prisma migrate deploy`, seeds (idempotent upserts), copies `.env.example` → `.dev.vars` for both workers if missing, then `wrangler d1 migrations apply --local` + seed for mock-telco. `pnpm dev` runs both workers in parallel (`pnpm -r --parallel dev`).
 
 - [ ] **Step 1:** Implement the scripts.
-- [ ] **Step 2:** Verify from a clean state: run `prisma migrate reset --force` on `mujeeb-dev`, delete the `.wrangler/` dirs, then `pnpm setup && pnpm dev`. Expected: `curl localhost:<engine>/health` → 503 listing only `GROQ_API_KEY` (until the key is set). `curl -H "x-api-key: dev" "localhost:<telco>/customers/lookup?phone=%2B971501234567"` → Fatima.
+- [ ] **Step 2:** Verify from a clean state: run `prisma migrate reset --force` on `mujeeb-dev`, delete the `.wrangler/` dirs, then `pnpm bootstrap && pnpm dev`. Expected: `curl localhost:<engine>/health` → 503 listing only `GROQ_API_KEY` (until the key is set). `curl -H "x-api-key: dev" "localhost:<telco>/customers/lookup?phone=%2B971501234567"` → Fatima.
 - [ ] **Step 3:** Update the README with setup steps and prerequisites (Node LTS, pnpm, free Neon account).
 - [ ] **Step 4:** Commit: `add one-command setup`.
 
