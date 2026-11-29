@@ -25,18 +25,24 @@ export async function indexSource(deps: Deps, tenantId: string, source: SourceRo
     vectors.push(...(await deps.embed(pieces.slice(i, i + 20))));
   }
 
-  await db.chunk.deleteMany({ where: { tenantId, sourceId: source.id } });
-  for (const [i, content] of pieces.entries()) {
-    const id = crypto.randomUUID();
-    const lang = hasArabic(content) ? "ar" : "en";
-    await db.$executeRaw`
-      INSERT INTO "Chunk" (id, "tenantId", "sourceId", content, lang, embedding)
-      VALUES (${id}, ${tenantId}, ${source.id}, ${content}, ${lang}, ${JSON.stringify(vectors[i])}::vector)`;
-  }
-  await db.source.update({
-    where: { id: source.id },
-    data: { contentHash: hash, status: "ready" },
-  });
+  // One transaction: a dropped connection must not leave a partial chunk set searchable.
+  await db.$transaction(
+    async (tx) => {
+      await tx.chunk.deleteMany({ where: { tenantId, sourceId: source.id } });
+      for (const [i, content] of pieces.entries()) {
+        const id = crypto.randomUUID();
+        const lang = hasArabic(content) ? "ar" : "en";
+        await tx.$executeRaw`
+          INSERT INTO "Chunk" (id, "tenantId", "sourceId", content, lang, embedding)
+          VALUES (${id}, ${tenantId}, ${source.id}, ${content}, ${lang}, ${JSON.stringify(vectors[i])}::vector)`;
+      }
+      await tx.source.update({
+        where: { id: source.id },
+        data: { contentHash: hash, status: "ready" },
+      });
+    },
+    { timeout: 30_000 },
+  );
   return pieces.length;
 }
 
