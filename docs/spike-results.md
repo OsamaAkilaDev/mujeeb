@@ -39,4 +39,7 @@ All 52 over-limit requests returned `ok`. Cloudflare's limits page says isolates
 
 ## Decision
 
-Pending the owner's choice. See the options in the session notes.
+**Stay on Workers Free with the current stack (Prisma + AI SDK).** It worked across 1,052 over-limit requests with no termination. The risk is accepted and watched:
+
+- Watch Workers observability for Error 1102 / `exceededCpu` outcomes.
+- If they appear, fall back in this order: raw SQL on the turn hot path (about 140 ms saved cold), then a thin Groq loop instead of the AI SDK, then the Vercel hybrid.
