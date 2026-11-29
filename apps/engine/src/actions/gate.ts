@@ -24,6 +24,20 @@ export type ActionResult = {
 
 const json = (v: unknown) => mask(v) as Prisma.InputJsonValue;
 
+// Sorted keys at every level, so equal inputs give equal idempotency keys.
+const canonical = (v: unknown) =>
+  JSON.stringify(v, (_, x) =>
+    x && typeof x === "object" && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : x,
+  );
+
+const sha256 = async (s: string) =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))]
+    .slice(0, 16)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
 /**
  * The single policy gate (spec §10). Every check depends only on ctx and stored action data,
  * never on what the model says, and every outcome is written to ActionCall.
@@ -81,15 +95,28 @@ export async function runAction(
 
   let req: ReturnType<typeof buildRequest>;
   try {
-    req = buildRequest(deps, action, data, `${ctx.conversationId}-${id}`, customer);
+    // Deterministic per conversation + action + body: a model retry replays instead of repeating.
+    const key = `${ctx.conversationId}-${action.name}-${await sha256(canonical({ ...data, customerId: customer }))}`;
+    req = buildRequest(deps, action, data, key, customer);
   } catch (e) {
     if (e instanceof Refusal) return refuse(e.message);
     throw e;
   }
 
-  // 4. above threshold: park it for a human. A missing or non-numeric value also parks (fail closed).
-  if (action.approvalField && action.approvalMax !== null) {
-    if (!(Number(data[action.approvalField]) <= Number(action.approvalMax))) {
+  // 4. above threshold: park it for a human. The cap is per conversation (sum of earlier ok and
+  // pending calls), so many small credits can't add up unreviewed. A missing or non-numeric value
+  // also parks (fail closed). Amounts are numbers, which mask() leaves untouched.
+  const field = action.approvalField;
+  if (field && action.approvalMax !== null) {
+    const earlier = await scoped(deps.db, ctx.tenantId).spentInputs(
+      ctx.conversationId,
+      action.name,
+    );
+    const spent = earlier.reduce<number>(
+      (sum, i) => sum + Number((i as Record<string, unknown> | null)?.[field] ?? Number.NaN),
+      0,
+    );
+    if (!(spent + Number(data[field]) <= Number(action.approvalMax))) {
       await record("pending_approval");
       return {
         status: "pending_approval",
@@ -122,12 +149,18 @@ export async function runAction(
 /** AI SDK tools for this turn: the tenant's enabled actions, then the built-ins (which win on a name clash). */
 export function toolsFor(deps: Deps, ctx: TurnCtx, actions: Action[]): Record<string, Tool> {
   const tools: Record<string, Tool> = {};
+  // Parallel tool calls in one step run one at a time, so the per-conversation cap reads every earlier call.
+  let queue: Promise<unknown> = Promise.resolve();
   for (const action of actions) {
     if (!ctx.config.actions.some((a) => a.name === action.name && a.enabled)) continue;
     tools[action.name] = tool({
       description: action.description,
       inputSchema: jsonSchema(action.inputSchema as JSONSchema7),
-      execute: (input) => runAction(deps, ctx, action, input),
+      execute: (input) => {
+        const run = queue.then(() => runAction(deps, ctx, action, input));
+        queue = run.catch(() => {});
+        return run;
+      },
     });
   }
 

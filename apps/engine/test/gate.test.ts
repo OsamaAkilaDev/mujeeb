@@ -126,6 +126,20 @@ test("credit over threshold creates an approval, not a telco call", async () => 
   expect(approval?.status).toBe("pending");
 });
 
+test("credits are capped per conversation, not per call", async () => {
+  fetchSpy.mockClear();
+  const fresh = {
+    ...ctx(true),
+    conversationId: (await db.conversation.create({ data: { tenantId } })).id,
+  };
+  const credit = { amountAed: 30, reason: "outage" };
+  expect((await runAction(deps, fresh, actions.credit as Action, credit)).status).toBe("ok");
+  expect((await runAction(deps, fresh, actions.credit as Action, credit)).status).toBe(
+    "pending_approval",
+  );
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
+});
+
 test("mask hides phone, email, Emirates ID and card number", () => {
   const masked = mask({
     note: "call +971 50 123 4567 or 0501234567, mail fatima@example.ae",

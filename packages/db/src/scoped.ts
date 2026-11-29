@@ -52,6 +52,15 @@ export function scoped(db: PrismaClient, tenantId: string) {
       await db.$transaction([call, approval]);
     },
 
+    /** Inputs of this conversation's calls to one action that went through or await approval. */
+    async spentInputs(conversationId: string, actionName: string) {
+      const rows = await db.actionCall.findMany({
+        where: { tenantId, conversationId, actionName, status: { in: ["ok", "pending_approval"] } },
+        select: { input: true },
+      });
+      return rows.map((r) => r.input);
+    },
+
     setConversationStatus(
       conversationId: string,
       status: "bot" | "waiting_human" | "human" | "closed",
