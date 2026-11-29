@@ -24,6 +24,13 @@
 
 All 52 over-limit requests returned `ok`. Cloudflare's limits page says isolates have "built-in flexibility" for Workers that "infrequently" run over, but a Worker hitting the limit "consistently" is terminated (Error 1102). Every turn here is over, so relying on that leniency is not safe.
 
+## Enforcement test (2026-11-29)
+
+1,000 Prisma turns with the LLM skipped, 6–10 concurrent, over about 10 minutes: **1,000/1,000 `ok`, zero 1102s, zero exceptions.** 924 were over 10 ms (p50 15 ms, p95 35 ms, max 236 ms, 21 s of CPU in total).
+
+- **Enforcement was not seen.** At this volume, Cloudflare did not terminate a Worker that was over the limit on 92% of requests. The docs still allow it to start, so this is tolerated, not guaranteed.
+- **Warm isolates are much cheaper.** Under steady load, Prisma's p50 fell from 147 ms to 15 ms. The earlier numbers were mostly cold starts, where Prisma's Wasm loads every time (about 140–230 ms). Real demo traffic is sparse, so most turns would be cold.
+
 ## Other findings
 
 - The workerd Prisma client bundle is 1.5 MB gzipped (the Wasm). Bundle size and startup were fine.
