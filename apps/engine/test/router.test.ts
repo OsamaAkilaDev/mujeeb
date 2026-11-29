@@ -70,3 +70,21 @@ test("BYOK cooling is per key, not shared across tenants", async () => {
   expect(a[0]?.coolId).not.toBe(b[0]?.coolId);
   expect(a[0]?.coolId).not.toContain("key-A");
 });
+
+test("each entry's output cap reaches the call opts", async () => {
+  const chain = modelChain({ GROQ_API_KEY: "k" }, "main");
+  const seen: unknown[] = [];
+  await expect(
+    withFallback(chain, async (_lm, opts) => {
+      seen.push(opts);
+      throw err429;
+    }),
+  ).rejects.toThrow();
+  expect(seen).toEqual([
+    expect.objectContaining({ maxOutputTokens: 1024 }),
+    expect.objectContaining({
+      maxOutputTokens: 900,
+      providerOptions: { groq: { reasoningEffort: "low" } },
+    }),
+  ]);
+});

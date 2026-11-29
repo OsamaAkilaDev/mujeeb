@@ -11,9 +11,16 @@ export type ChainEntry = {
   lm: LanguageModel;
   /** Cooling key override. BYOK entries embed a key hash so tenants never share cooling. Default provider:model. */
   coolId?: string;
+  /** Groq counts requested output against the per-minute output limit (OTPM), so cap it per model. */
+  maxOutputTokens?: number;
+  providerOptions?: CallOpts["providerOptions"];
 };
-/** Router owns retry policy: spread into generateText/streamText/generateObject. */
-export type CallOpts = { maxRetries: 0 };
+/** Router owns retry policy and output caps: spread into generateText/streamText. */
+export type CallOpts = {
+  maxRetries: 0;
+  maxOutputTokens?: number;
+  providerOptions?: Record<string, Record<string, string>>;
+};
 export type AttemptInfo = {
   provider: string;
   model: string;
@@ -26,6 +33,15 @@ export type AttemptInfo = {
 const GROQ_SMALL = ["openai/gpt-oss-20b"];
 const GROQ_MAIN = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"];
 const GROQ_GUARD = ["meta-llama/llama-prompt-guard-2-86m"];
+// Free-tier OTPM: Qwen 1000 (a 1033-token ask was refused), so it gets 900 and low reasoning.
+const GROQ_OPTS: Record<string, Pick<ChainEntry, "maxOutputTokens" | "providerOptions">> = {
+  "openai/gpt-oss-20b": { maxOutputTokens: 1024 },
+  "openai/gpt-oss-120b": { maxOutputTokens: 1024 },
+  "qwen/qwen3.8-27b": {
+    maxOutputTokens: 900,
+    providerOptions: { groq: { reasoningEffort: "low" } },
+  },
+};
 const GEMINI_MODEL = "gemini-2.5-flash";
 const OPENROUTER_MODEL = "google/gemma-4-31b-it:free";
 
@@ -56,6 +72,7 @@ export const modelChain = (env: RouterEnv, tier: Tier, byokGroqKey?: string): Ch
         provider,
         model,
         lm: g(model),
+        ...GROQ_OPTS[model],
         coolId: provider === "groq-byok" ? `${provider}:${hash(apiKey)}:${model}` : undefined,
       });
   };
@@ -105,12 +122,12 @@ export const withFallback = async <T>(
   onAttempt?: (info: AttemptInfo) => void,
 ): Promise<T> => {
   let last: unknown = new Error("no LLM provider available");
-  for (const { provider, model, lm, coolId } of chain) {
+  for (const { provider, model, lm, coolId, maxOutputTokens, providerOptions } of chain) {
     const key = coolId ?? `${provider}:${model}`;
     if ((cooling.get(key) ?? 0) > Date.now()) continue;
     const t0 = Date.now();
     try {
-      const out = await call(lm, { maxRetries: 0 });
+      const out = await call(lm, { maxRetries: 0, maxOutputTokens, providerOptions });
       onAttempt?.({ provider, model, ms: Date.now() - t0, ok: true });
       return out;
     } catch (raw) {

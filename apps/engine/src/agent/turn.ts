@@ -44,7 +44,10 @@ export async function runTurn(
 ): Promise<void> {
   const { conversationId } = conv;
   // The one unscoped read: ids are unguessable and the socket is token-gated (Task 8).
-  const conversation = await deps.db.conversation.findUnique({ where: { id: conversationId } });
+  const conversation = await deps.db.conversation
+    .findUnique({ where: { id: conversationId } })
+    .catch((e) => void console.error("conversation read failed", e));
+  if (conversation === undefined) return deps.emit({ type: "error", error: "try again" });
   if (!conversation) return deps.emit({ type: "error", error: "conversation not found" });
   const { tenantId } = conversation;
   const db = scoped(deps.db, tenantId);

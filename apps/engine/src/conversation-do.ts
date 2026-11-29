@@ -33,6 +33,8 @@ export class ConversationDO extends DurableObject<Env> {
     }
     const conversationId = request.headers.get("x-conversation-id");
     if (!conversationId) return new Response("missing conversation", { status: 400 });
+    // ponytail: demo stand-in for SMS: the requester receives the code; 1b must gate role=phone
+    // to the demo page's persona flow or deliver by SMS.
     const role = new URL(request.url).searchParams.get("role") === "phone" ? "phone" : "chat";
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [role]);
@@ -55,7 +57,10 @@ export class ConversationDO extends DurableObject<Env> {
     const deps = this.deps;
     this.turn = this.turn
       .then(() => this.runTurn(deps, { conversationId, storage: this.ctx.storage }, msg.text))
-      .catch(() => {});
+      .catch((e) => {
+        console.error("turn failed", e);
+        this.broadcast({ type: "error", error: "try again" });
+      });
     await this.turn;
   }
 
@@ -65,7 +70,7 @@ export class ConversationDO extends DurableObject<Env> {
     } catch {} // already closed
   }
 
-  private broadcast(event: { type: string }) {
+  private broadcast(event: { type: string; [k: string]: unknown }) {
     const data = JSON.stringify(event);
     for (const socket of this.ctx.getWebSockets(event.type === "otp" ? "phone" : undefined)) {
       try {

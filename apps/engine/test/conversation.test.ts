@@ -82,3 +82,35 @@ test("two messages sent back to back produce two turns in order", async () => {
   await done;
   expect(log).toEqual(["start a true", "end a", "start b true", "end b"]);
 });
+
+test("otp codes reach only the phone socket", async () => {
+  const { id, token } = (await (await create({ channel: "web" })).json()) as {
+    id: string;
+    token: string;
+  };
+  const stub = env.CONVERSATION.get(env.CONVERSATION.idFromName(id));
+  await runInDurableObject(stub, (instance: ConversationDO) => {
+    instance.runTurn = async (deps) => {
+      deps.emit({ type: "otp", code: "123456" });
+      deps.emit({ type: "message", text: "done" });
+    };
+  });
+  const open = async (role: string) => {
+    const s = (await ws(id, `${token}&role=${role}`)).webSocket;
+    if (!s) throw new Error("no websocket");
+    s.accept();
+    const got: string[] = [];
+    const done = new Promise<string[]>((resolve) =>
+      s.addEventListener("message", (e) => {
+        got.push(JSON.parse(e.data as string).type);
+        if (got.includes("message")) resolve(got);
+      }),
+    );
+    return { s, done };
+  };
+  const chat = await open("chat");
+  const phone = await open("phone");
+  chat.s.send(JSON.stringify({ type: "message", text: "hi" }));
+  expect(await phone.done).toEqual(["otp", "message"]);
+  expect(await chat.done).toEqual(["message"]);
+});
