@@ -15,14 +15,9 @@ const e = (i: number) => Array.from({ length: 1024 }, (_, j) => (j === i ? 1 : 0
 beforeAll(async () => {
   for (const tag of ["a", "b"]) {
     const t = await db.tenant.create({ data: { slug: `test-${run}-${tag}`, name: `Test ${tag}` } });
-    await db.customer.create({
-      data: {
-        tenantId: t.id,
-        name: `Fatima ${tag}`,
-        identities: {
-          create: { tenantId: t.id, channel: "web", externalId: "fatima@example.com" },
-        },
-      },
+    const c = await db.customer.create({ data: { tenantId: t.id, name: `Fatima ${tag}` } });
+    await db.customerIdentity.create({
+      data: { tenantId: t.id, customerId: c.id, channel: "web", externalId: "fatima@example.com" },
     });
     if (tag === "a") A = t.id;
     else B = t.id;
@@ -66,4 +61,13 @@ test("hybrid search finds vector match and arabic inflection", async () => {
 
   const other = await scoped(db, B).searchChunks(e(0), "fiber", "en", 5);
   expect(other).toHaveLength(0);
+});
+
+test("rejects a child row whose tenantId differs from its parent's", async () => {
+  const parent = await db.customer.findFirstOrThrow({ where: { tenantId: A } });
+  await expect(
+    db.customerIdentity.create({
+      data: { tenantId: B, customerId: parent.id, channel: "web", externalId: "cross@example.com" },
+    }),
+  ).rejects.toMatchObject({ code: "P2003" });
 });

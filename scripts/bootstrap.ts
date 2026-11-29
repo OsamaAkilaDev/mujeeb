@@ -82,13 +82,9 @@ async function upsertCustomer(
     });
     return;
   }
-  await db.customer.create({
-    data: {
-      tenantId,
-      name,
-      telcoCustomerId,
-      identities: { create: { tenantId, channel: "phone", externalId: phone } },
-    },
+  const customer = await db.customer.create({ data: { tenantId, name, telcoCustomerId } });
+  await db.customerIdentity.create({
+    data: { tenantId, customerId: customer.id, channel: "phone", externalId: phone },
   });
 }
 

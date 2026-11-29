@@ -16,17 +16,22 @@ datasource db {
 }
 
 model Tenant {
-  id            String             @id @default(cuid())
-  slug          String             @unique
-  name          String
-  defaultLocale String             @default("ar-AE")
-  createdAt     DateTime           @default(now())
-  customers     Customer[]
-  identities    CustomerIdentity[]
-  conversations Conversation[]
-  messages      Message[]
-  sources       Source[]
-  chunks        Chunk[]
+  id             String             @id @default(cuid())
+  slug           String             @unique
+  name           String
+  defaultLocale  String             @default("ar-AE")
+  createdAt      DateTime           @default(now())
+  customers      Customer[]
+  identities     CustomerIdentity[]
+  conversations  Conversation[]
+  messages       Message[]
+  sources        Source[]
+  chunks         Chunk[]
+  configVersions ConfigVersion[]
+  actions        Action[]
+  actionCalls    ActionCall[]
+  approvals      Approval[]
+  spans          Span[]
 }
 
 model Customer {
@@ -39,6 +44,7 @@ model Customer {
   identities      CustomerIdentity[]
   conversations   Conversation[]
 
+  @@unique([id, tenantId])
   @@index([tenantId])
 }
 
@@ -47,7 +53,7 @@ model CustomerIdentity {
   tenantId   String
   tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   customerId String
-  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customer   Customer @relation(fields: [customerId, tenantId], references: [id, tenantId], onDelete: Cascade)
   channel    String // web | telegram | whatsapp | phone
   externalId String
 
@@ -62,19 +68,28 @@ enum ConversationStatus {
 }
 
 model Conversation {
-  id         String             @id @default(cuid())
-  tenantId   String
-  tenant     Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  customerId String?
-  customer   Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  status     ConversationStatus @default(bot)
-  language   String?
-  dialect    String?
-  verifiedAt DateTime?
-  createdAt  DateTime           @default(now())
-  updatedAt  DateTime           @updatedAt
-  messages   Message[]
+  id              String             @id @default(cuid())
+  tenantId        String
+  tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customerId      String?
+  // composite FK: SET NULL would also null tenantId, so a deleted customer is blocked instead
+  customer        Customer?          @relation(fields: [customerId, tenantId], references: [id, tenantId], onDelete: NoAction)
+  configVersionId String?
+  configVersion   ConfigVersion?     @relation(fields: [configVersionId, tenantId], references: [id, tenantId], onDelete: NoAction)
+  channel         String             @default("web")
+  otpLockedUntil  DateTime?
+  status          ConversationStatus @default(bot)
+  language        String?
+  dialect         String?
+  verifiedAt      DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  messages        Message[]
+  actionCalls     ActionCall[]
+  approvals       Approval[]
+  spans           Span[]
 
+  @@unique([id, tenantId])
   @@index([tenantId])
 }
 
@@ -91,7 +106,7 @@ model Message {
   tenantId       String
   tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   conversationId String
-  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  conversation   Conversation @relation(fields: [conversationId, tenantId], references: [id, tenantId], onDelete: Cascade)
   role           MessageRole
   content        String
   citations      Json?
@@ -111,30 +126,148 @@ model Source {
   url         String?
   contentHash String?
   status      String   @default("pending")
+  content     String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   chunks      Chunk[]
 
+  @@unique([id, tenantId])
   @@index([tenantId])
 }
 
 model Chunk {
-  id        String                    @id @default(cuid())
+  id        String                       @id @default(cuid())
   tenantId  String
-  tenant    Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant    Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   sourceId  String
-  source    Source                    @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  source    Source                       @relation(fields: [sourceId, tenantId], references: [id, tenantId], onDelete: Cascade)
   content   String
   lang      String
   embedding Unsupported("vector(1024)")?
   // generated columns + search indexes are created in the init migration's custom SQL;
   // declared here exactly as Prisma introspects them so migrate sees no drift
-  tsvEn     Unsupported("tsvector")?  @default(dbgenerated("to_tsvector('english'::regconfig, content)")) @map("tsv_en")
-  tsvAr     Unsupported("tsvector")?  @default(dbgenerated("to_tsvector('arabic'::regconfig, content)")) @map("tsv_ar")
-  createdAt DateTime                  @default(now())
+  tsvEn     Unsupported("tsvector")?     @default(dbgenerated("to_tsvector('english'::regconfig, content)")) @map("tsv_en")
+  tsvAr     Unsupported("tsvector")?     @default(dbgenerated("to_tsvector('arabic'::regconfig, content)")) @map("tsv_ar")
+  createdAt DateTime                     @default(now())
 
   @@index([tenantId])
   @@index([embedding], map: "Chunk_embedding_hnsw")
   @@index([tsvEn], map: "Chunk_tsv_en_gin", type: Gin)
   @@index([tsvAr], map: "Chunk_tsv_ar_gin", type: Gin)
+}
+
+enum ConfigStatus {
+  draft
+  published
+  archived
+}
+
+model ConfigVersion {
+  id            String         @id @default(cuid())
+  tenantId      String
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  status        ConfigStatus   @default(draft)
+  config        Json
+  createdAt     DateTime       @default(now())
+  conversations Conversation[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId, status])
+}
+
+enum ActionKind {
+  read
+  write
+}
+
+model Action {
+  id            String     @id @default(cuid())
+  tenantId      String
+  tenant        Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name          String
+  description   String
+  method        String
+  urlTemplate   String
+  authEnv       String // name of the env var holding the API key
+  inputSchema   Json // JSON Schema
+  outputFields  String[]
+  kind          ActionKind
+  requiresOtp   Boolean    @default(false)
+  idempotent    Boolean    @default(false)
+  approvalField String?
+  approvalMax   Decimal?
+  enabled       Boolean    @default(true)
+
+  @@unique([tenantId, name])
+}
+
+enum ActionCallStatus {
+  ok
+  refused
+  pending_approval
+  error
+}
+
+model ActionCall {
+  id             String           @id @default(cuid())
+  tenantId       String
+  tenant         Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  conversationId String
+  conversation   Conversation     @relation(fields: [conversationId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  actionName     String
+  input          Json
+  output         Json?
+  status         ActionCallStatus
+  reason         String?
+  createdAt      DateTime         @default(now())
+  approvals      Approval[]
+
+  @@unique([id, tenantId])
+  @@index([conversationId])
+}
+
+enum ApprovalStatus {
+  pending
+  approved
+  rejected
+}
+
+model Approval {
+  id             String         @id @default(cuid())
+  tenantId       String
+  tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  conversationId String
+  conversation   Conversation   @relation(fields: [conversationId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  actionCallId   String
+  actionCall     ActionCall     @relation(fields: [actionCallId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  status         ApprovalStatus @default(pending)
+
+  @@index([tenantId, status])
+}
+
+enum SpanKind {
+  llm
+  tool
+  retrieval
+  guard
+}
+
+model Span {
+  id             String       @id @default(cuid())
+  tenantId       String
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  traceId        String
+  kind           SpanKind
+  name           String
+  provider       String?
+  model          String?
+  tokensIn       Int?
+  tokensOut      Int?
+  ms             Int
+  data           Json?
+
+  @@index([traceId])
+  @@index([conversationId])
 }

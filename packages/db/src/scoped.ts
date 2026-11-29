@@ -14,6 +14,30 @@ export function scoped(db: PrismaClient, tenantId: string) {
       });
     },
 
+    publishedConfig() {
+      return db.configVersion.findFirst({
+        where: { tenantId, status: "published" },
+        orderBy: { createdAt: "desc" },
+      });
+    },
+
+    actions() {
+      return db.action.findMany({ where: { tenantId, enabled: true } });
+    },
+
+    async recentMessages(conversationId: string, n: number) {
+      const rows = await db.message.findMany({
+        where: { tenantId, conversationId },
+        orderBy: { createdAt: "desc" },
+        take: n,
+      });
+      return rows.reverse();
+    },
+
+    pendingSources() {
+      return db.source.findMany({ where: { tenantId, status: "pending" } });
+    },
+
     /**
      * Hybrid search: vector top-2k + full-text top-2k, merged with Reciprocal Rank Fusion.
      * Full text runs one branch per language (guarded by `lang`), so each can use its GIN index.
