@@ -49,8 +49,6 @@ export const AgentConfig = z.object({
     }),
   ),
   actions: z.array(z.object({ name: z.string(), enabled: z.boolean() })),
-  // Per-tier model ID overrides; wired in the router later.
-  models: z.object({ small: z.string(), main: z.string() }).partial().optional(),
 });
 export type AgentConfig = z.infer<typeof AgentConfig>;
 

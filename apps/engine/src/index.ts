@@ -92,7 +92,10 @@ async function scheduled(_event: ScheduledController, env: Env) {
         await indexSource(deps, tenantId, source);
       } catch (err) {
         console.error(`index failed: ${source.title}`, err);
-        await deps.db.source.update({ where: { id: source.id }, data: { status: "error" } });
+        await deps.db.source.updateMany({
+          where: { id: source.id, tenantId },
+          data: { status: "error" },
+        });
       }
     }
   }

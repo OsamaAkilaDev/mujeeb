@@ -5,11 +5,11 @@ export type Deps = {
   db: PrismaClient;
   embed(texts: string[]): Promise<number[][]>;
   fetch: typeof fetch;
-  /** Pushes an event to the conversation socket (wired to the DO broadcast in Task 8). */
+  /** Pushes an event to the conversation socket (wired to the DO broadcast). */
   emit(event: { type: string; [k: string]: unknown }): void;
   /** Model fallback chain per tier (tests pass mock models). */
   chain(tier: Tier): ChainEntry[];
-  /** Keeps background work (span writes) alive past the response; Task 8 wires ctx.waitUntil. */
+  /** Keeps background work (span writes) alive past the response. */
   waitUntil(p: Promise<unknown>): void;
   /** String env values only (secrets + URLs); bindings stay out. */
   env: { TELCO_API_URL: string; [key: string]: string | undefined };

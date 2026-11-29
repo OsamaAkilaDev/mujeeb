@@ -2,6 +2,7 @@ import { type Prisma, scoped } from "@mujeeb/db";
 import type { ActionResult, TurnCtx } from "../actions/gate.ts";
 import { mask } from "../actions/mask.ts";
 import type { Deps } from "../deps.ts";
+import { asciiDigits, sha256 } from "../util.ts";
 
 const EXPIRY_MS = 5 * 60_000;
 const LOCK_MS = 15 * 60_000;
@@ -12,11 +13,10 @@ type Pending = { customerId: string | null; codeHash: string; expiresAt: number;
 const enc = new TextEncoder();
 const hex = (b: ArrayBuffer | Uint8Array) =>
   [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
-const hash = async (s: string) => hex(await crypto.subtle.digest("SHA-256", enc.encode(s)));
 
 /** "05X…", "009715…", "9715…" and "+9715…" all become "+9715…". */
 export function normalizePhone(raw: string) {
-  const p = raw.replace(/[\s\-()]/g, "");
+  const p = asciiDigits(raw).replace(/[\s\-()]/g, "");
   if (p.startsWith("+")) return p;
   if (p.startsWith("00")) return `+${p.slice(2)}`;
   if (p.startsWith("0")) return `+971${p.slice(1)}`;
@@ -72,7 +72,7 @@ export async function verifyCustomer(
       customerId: customer?.id ?? null,
       // unknown phone: unguessable hash, so attempts are still counted and always fail
       codeHash: customer
-        ? await hash(`${ctx.conversationId}:${code}`)
+        ? await sha256(`${ctx.conversationId}:${code}`)
         : hex(crypto.getRandomValues(new Uint8Array(32))),
       expiresAt: now + EXPIRY_MS,
       attempts: pending?.attempts ?? 0, // a new code never resets the brute-force count
@@ -86,7 +86,7 @@ export async function verifyCustomer(
   // ponytail: expired entry is kept (not deleted) so its attempts carry into the next request.
   if (now > pending.expiresAt) return refuse("The code expired. Request a new one.");
 
-  const given = enc.encode(await hash(`${ctx.conversationId}:${input.code.trim()}`));
+  const given = enc.encode(await sha256(`${ctx.conversationId}:${asciiDigits(input.code).trim()}`));
   const want = enc.encode(pending.codeHash);
   const match =
     pending.customerId !== null &&

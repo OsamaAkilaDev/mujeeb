@@ -5,6 +5,7 @@ import type { AgentConfig } from "../agent/config.ts";
 import { verifyCustomer } from "../agent/otp.ts";
 import type { Deps } from "../deps.ts";
 import { searchKnowledge } from "../knowledge/ingest.ts";
+import { sha256 } from "../util.ts";
 import { buildRequest, foreignRecord, pick, Refusal } from "./execute.ts";
 import { mask } from "./mask.ts";
 
@@ -34,12 +35,6 @@ const canonical = (v: unknown) =>
       ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)))
       : x,
   );
-
-const sha256 = async (s: string) =>
-  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))]
-    .slice(0, 16)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
 
 /**
  * The single policy gate (spec §10). Every check depends only on ctx and stored action data,
@@ -99,7 +94,7 @@ export async function runAction(
   let req: ReturnType<typeof buildRequest>;
   try {
     // Deterministic per conversation + action + body: a model retry replays instead of repeating.
-    const key = `${ctx.conversationId}-${action.name}-${await sha256(canonical({ ...data, customerId: customer }))}`;
+    const key = `${ctx.conversationId}-${action.name}-${(await sha256(canonical({ ...data, customerId: customer }))).slice(0, 32)}`;
     req = buildRequest(deps, action, data, key, customer);
   } catch (e) {
     if (e instanceof Refusal) return refuse(e.message);

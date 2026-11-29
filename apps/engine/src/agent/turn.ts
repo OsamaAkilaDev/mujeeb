@@ -14,6 +14,7 @@ import { mask } from "../actions/mask.ts";
 import type { Deps } from "../deps.ts";
 import { searchKnowledge } from "../knowledge/ingest.ts";
 import { type CallOpts, type Tier, withFallback } from "../llm/router.ts";
+import { hasArabic } from "../util.ts";
 import { parseConfig } from "./config.ts";
 import { citations, systemPrompt } from "./prompt.ts";
 
@@ -22,8 +23,6 @@ const SAFE_REPLY = {
   ar: "لا أستطيع المساعدة في هذا الطلب.",
 };
 const ANSWER_NOW = "Answer the customer now based on the conversation and tool results so far.";
-
-const hasArabic = (s: string) => /[؀-ۿ]/.test(s);
 
 const Route = z.object({
   intent: z.string().max(60),
@@ -43,7 +42,7 @@ export async function runTurn(
   text: string,
 ): Promise<void> {
   const { conversationId } = conv;
-  // The one unscoped read: ids are unguessable and the socket is token-gated (Task 8).
+  // The one unscoped read: ids are unguessable and the socket is token-gated.
   const conversation = await deps.db.conversation
     .findUnique({ where: { id: conversationId } })
     .catch((e) => void console.error("conversation read failed", e));

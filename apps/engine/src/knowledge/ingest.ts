@@ -1,14 +1,8 @@
 import { scoped } from "@mujeeb/db";
 import type { Deps } from "../deps.ts";
+import { hasArabic, sha256 } from "../util.ts";
 import { chunk } from "./chunk.ts";
 import { normalizeArabic } from "./normalize.ts";
-
-const hasArabic = (s: string) => /[؀-ۿ]/.test(s);
-
-const sha256 = async (s: string) =>
-  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))]
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
 
 type SourceRow = { id: string; content: string | null; contentHash: string | null; status: string };
 

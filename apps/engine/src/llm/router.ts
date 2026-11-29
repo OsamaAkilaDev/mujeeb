@@ -29,7 +29,7 @@ export type AttemptInfo = {
   error?: string;
 };
 
-// Model IDs verified 2026-11-29 (Groq docs, OpenRouter /models, Google docs). Config overrides: Task 4.
+// Model IDs verified 2026-11-29 (Groq docs, OpenRouter /models, Google docs).
 const GROQ_SMALL = ["openai/gpt-oss-20b"];
 const GROQ_MAIN = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"];
 const GROQ_GUARD = ["meta-llama/llama-prompt-guard-2-86m"];

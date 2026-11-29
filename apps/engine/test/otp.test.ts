@@ -126,3 +126,13 @@ test("audit never holds the raw phone", async () => {
   const audit = await db.actionCall.findMany({ where: { tenantId, conversationId } });
   expect(JSON.stringify(audit)).not.toContain("1112233");
 });
+
+test("Arabic-Indic digits work for phone and code", async () => {
+  await verifyCustomer(deps, ctx, { phone: "٠٥٠١١١٢٢٣٣" });
+  expect(sent).toHaveLength(1);
+  const arabicCode = (sent[0] as string).replace(/\d/g, (d) =>
+    String.fromCharCode(0x660 + Number(d)),
+  );
+  const ok = await verifyCustomer(deps, ctx, { code: arabicCode });
+  expect(ok.status).toBe("ok");
+});
