@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { createDb, type PrismaClient } from "@mujeeb/db";
-import { simulateReadableStream } from "ai";
+import { APICallError, simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { rimalConfig } from "../../../scripts/configs.ts";
@@ -49,7 +49,10 @@ const route = (needsKnowledge: boolean) =>
   );
 
 /** Deps with mock models per tier; `events` collects everything emitted. */
-function fakeDeps(models: Partial<Record<Tier, MockLanguageModelV4>>, dbOverride?: PrismaClient) {
+function fakeDeps(
+  models: Partial<Record<Tier, MockLanguageModelV4 | MockLanguageModelV4[]>>,
+  dbOverride?: PrismaClient,
+) {
   const events: Record<string, unknown>[] = [];
   const pending: Promise<unknown>[] = [];
   const deps: Deps = {
@@ -58,10 +61,11 @@ function fakeDeps(models: Partial<Record<Tier, MockLanguageModelV4>>, dbOverride
     fetch: async () => new Response("no telco in this test", { status: 500 }),
     emit: (e) => void events.push(e),
     env: { TELCO_API_URL: "http://telco.test" },
-    chain: (tier) => {
-      const lm = models[tier];
-      return lm ? [{ provider: "mock", model: tier, lm }] : [];
-    },
+    // random coolId: a 429 in one test never cools a model for the next
+    chain: (tier) =>
+      [models[tier] ?? []]
+        .flat()
+        .map((lm) => ({ provider: "mock", model: tier, lm, coolId: crypto.randomUUID() })),
     waitUntil: (p) => void pending.push(p),
   };
   return { deps, events, flush: () => Promise.all(pending) };
@@ -126,19 +130,29 @@ test("hands off and then stays silent", async () => {
   const conv = await newConversation();
   const main = new MockLanguageModelV4({
     doStream: [
-      stream({
-        type: "tool-call",
-        toolCallId: "h1",
-        toolName: "handoff_to_human",
-        input: JSON.stringify({ reason: "customer asked" }),
-      }),
-      say("A human agent will join shortly."),
+      stream(
+        {
+          type: "tool-call",
+          toolCallId: "s1",
+          toolName: "search_knowledge",
+          input: JSON.stringify({ query: "roaming", lang: "en" }),
+        },
+        {
+          type: "tool-call",
+          toolCallId: "h1",
+          toolName: "handoff_to_human",
+          input: JSON.stringify({ reason: "customer asked" }),
+        },
+      ),
+      say("Roaming is 5 AED a day [c1]. A human agent will join shortly."),
     ],
   });
   const small = new MockLanguageModelV4({ doGenerate: route(false) });
   const { deps, events } = fakeDeps({ guard: guard(), small, main });
 
   await runTurn(deps, conv, "I want a human");
+  // no pre-retrieval (needsKnowledge false): the cite comes from the in-turn search
+  expect(events.find((e) => e.role === "assistant")?.citations).toEqual([chunkId]);
   const { status } = await db.conversation.findUniqueOrThrow({
     where: { id: conv.conversationId },
   });
@@ -185,4 +199,40 @@ test("a failed DB write emits an error and no message", async () => {
   expect(events.map((e) => e.type)).toEqual(["message", "delta", "error"]);
   expect(events[0]?.role).toBe("customer");
   expect(events[2]).toEqual({ type: "error", error: "try again" });
+});
+
+test("resumes on the next model when a later step hits 429, without re-running tools", async () => {
+  const conv = await newConversation();
+  let calls = 0;
+  const flaky = new MockLanguageModelV4({
+    doStream: async () => {
+      if (calls++ === 0)
+        return stream({
+          type: "tool-call",
+          toolCallId: "h1",
+          toolName: "handoff_to_human",
+          input: JSON.stringify({ reason: "customer asked" }),
+        });
+      throw new APICallError({ message: "rl", url: "x", requestBodyValues: {}, statusCode: 429 });
+    },
+  });
+  const backup = new MockLanguageModelV4({ doStream: say("A human agent will join shortly.") });
+  const { deps, events } = fakeDeps({
+    guard: guard(),
+    small: new MockLanguageModelV4({ doGenerate: route(false) }),
+    main: [flaky, backup],
+  });
+
+  await runTurn(deps, conv, "I want a human");
+
+  const handoffs = await db.actionCall.count({
+    where: { conversationId: conv.conversationId, actionName: "handoff_to_human" },
+  });
+  expect(handoffs).toBe(1);
+  // the backup saw the first model's tool call and result
+  expect(JSON.stringify(backup.doStreamCalls[0]?.prompt)).toContain("handoff_to_human");
+  expect(events.at(-1)).toMatchObject({
+    role: "assistant",
+    text: "A human agent will join shortly.",
+  });
 });

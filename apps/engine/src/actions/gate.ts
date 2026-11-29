@@ -15,6 +15,8 @@ export type TurnCtx = {
   activePlaybook?: string;
   verifiedCustomer?: { id: string; telcoCustomerId: string; name: string };
   storage: DurableObjectStorage;
+  /** Knowledge refs (c1..cN) cited this turn; search_knowledge appends to it. */
+  refs?: { ref: string; id: string; content: string }[];
 };
 
 export type ActionResult = {
@@ -170,7 +172,18 @@ export function toolsFor(deps: Deps, ctx: TurnCtx, actions: Action[]): Record<st
     inputSchema: z.object({ query: z.string().min(1).max(500), lang: z.enum(["en", "ar"]) }),
     execute: async ({ query, lang }) => {
       const hits = await searchKnowledge(deps, ctx.tenantId, query, lang);
-      return { untrusted_data: hits.map(({ id, content }) => ({ id, content })) };
+      ctx.refs ??= [];
+      const refs = ctx.refs;
+      // Refs continue the turn's numbering, so citations() can map [cN] back to chunk ids.
+      const found = hits.map(({ id, content }) => {
+        let r = refs.find((x) => x.id === id);
+        if (!r) {
+          r = { ref: `c${refs.length + 1}`, id, content };
+          refs.push(r);
+        }
+        return { ref: r.ref, content };
+      });
+      return { untrusted_data: found };
     },
   });
 

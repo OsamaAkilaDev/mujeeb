@@ -159,7 +159,7 @@ export async function runTurn(
     const playbook = config.playbooks.find((p) => p.intent === route.intent);
 
     // 5. Retrieve.
-    let knowledge: { ref: string; id: string; content: string }[] = [];
+    let knowledge: NonNullable<TurnCtx["refs"]> = [];
     if (route.needsKnowledge) {
       const t0 = Date.now();
       const hits = await searchKnowledge(deps, tenantId, route.searchQuery, route.lang);
@@ -178,6 +178,7 @@ export async function runTurn(
       conversationId,
       config,
       activePlaybook: playbook?.name,
+      refs: knowledge,
       storage: conv.storage,
       verifiedCustomer: customer?.telcoCustomerId
         ? { id: customer.id, telcoCustomerId: customer.telcoCustomerId, name: customer.name }
@@ -193,44 +194,55 @@ export async function runTurn(
       playbook,
     });
     const tools = toolsFor(deps, ctx, actions);
-    // Once text reached the socket or a tool ran, switching models would repeat it: fail instead.
-    let committed = false;
-    const answer = await llm("llm", "answer", "main", async (lm, opts) => {
+    // A failure at a step boundary resumes on the next model from the completed steps, so tools
+    // never re-run. A failure mid-step (text already streamed, or a tool call started) fails the turn.
+    let out = "";
+    let done: ModelMessage[] = [];
+    let stepsDone = 0;
+    await llm("llm", "answer", "main", async (lm, opts) => {
+      const base = done;
+      const baseSteps = stepsDone;
+      let dirty = false;
       const r = streamText({
         model: lm,
         instructions: system,
-        messages,
+        messages: [...messages, ...base],
         tools,
-        stopWhen: stepCountIs(6),
+        stopWhen: stepCountIs(Math.max(1, 6 - baseSteps)),
+        prepareStep: ({ stepNumber, responseMessages }) => {
+          done = [...base, ...responseMessages];
+          stepsDone = baseSteps + stepNumber;
+          return undefined;
+        },
         ...opts,
       });
-      let out = "";
       try {
         for await (const p of r.fullStream) {
           if (p.type === "text-delta") {
-            committed = true;
+            dirty = true;
             out += p.text;
             deps.emit({ type: "delta", text: p.text });
-          } else if (p.type === "tool-result") committed = true;
+          } else if (p.type === "tool-call") dirty = true;
+          else if (p.type === "finish-step") dirty = false;
           else if (p.type === "error") throw p.error;
         }
       } catch (e) {
-        if (committed) throw new Error("stream failed mid-answer", { cause: e });
+        if (dirty) throw new Error("stream failed mid-step", { cause: e });
         throw e;
       }
-      const response = await r.response;
-      return { out: { text: out, steps: response.messages }, usage: await r.totalUsage };
+      done = [...base, ...(await r.responseMessages)];
+      return { out: undefined, usage: await r.totalUsage };
     });
 
     // Step cap with no text (Phase 0 spike): one more call without tools so a reply is never empty.
-    let reply = answer.text.trim();
+    let reply = out.trim();
     if (!reply) {
       reply = (
         await llm("llm", "answer_now", "main", async (lm, opts) => {
           const r = await generateText({
             model: lm,
             instructions: `${system}\n\n${ANSWER_NOW}`,
-            messages: [...messages, ...answer.steps],
+            messages: [...messages, ...done],
             ...opts,
           });
           return { out: r.text, usage: r.usage };
@@ -241,7 +253,7 @@ export async function runTurn(
     }
 
     // 7. Persist, then broadcast.
-    await say("assistant", reply, citations(reply, knowledge));
+    await say("assistant", reply, citations(reply, ctx.refs ?? []));
   } catch (e) {
     span({ kind: "llm", name: "turn_failed", ms: 0, data: { error: String(e).slice(0, 200) } });
     deps.emit({ type: "error", error: "try again" });
