@@ -125,6 +125,111 @@ async function publishConfig(tenantId: string, raw: unknown) {
   await db.configVersion.create({ data: { tenantId, status: "published", config } });
 }
 await publishConfig(rimal.id, rimalConfig);
+// Rimal's actions: data, not code. `{base}` is TELCO_API_URL; `{customer}` and a write's customerId
+// are always the verified customer (the engine fills them), so no inputSchema names a customer.
+const obj = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({
+  type: "object",
+  properties,
+  required,
+  additionalProperties: false,
+});
+const rimalActions = [
+  {
+    name: "get_account",
+    description: "Get the verified customer's account: plan, plan type, balance owed and area.",
+    method: "GET",
+    urlTemplate: "{base}/customers/{customer}",
+    inputSchema: obj({}),
+    outputFields: ["name", "plan", "planType", "balanceAed", "language", "emirate", "area"],
+    kind: "read",
+    requiresOtp: true,
+  },
+  {
+    name: "list_bills",
+    description: "List the verified customer's bills, newest first.",
+    method: "GET",
+    urlTemplate: "{base}/customers/{customer}/bills",
+    inputSchema: obj({}),
+    outputFields: ["id", "period", "amountAed", "status", "dueDate"],
+    kind: "read",
+    requiresOtp: true,
+  },
+  {
+    name: "order_status",
+    description: "Get the status of one of the verified customer's orders (SIM, device or fiber).",
+    method: "GET",
+    urlTemplate: "{base}/orders/{id}",
+    inputSchema: obj({ id: { type: "string", pattern: "^o_[A-Za-z0-9]+$", maxLength: 40 } }),
+    outputFields: ["id", "type", "item", "status", "eta"],
+    kind: "read",
+    requiresOtp: true,
+  },
+  {
+    name: "check_outage",
+    description: "List active outages in an area (e.g. Al Barsha).",
+    method: "GET",
+    urlTemplate: "{base}/outages",
+    inputSchema: obj({ area: { type: "string", minLength: 1, maxLength: 100 } }),
+    outputFields: ["emirate", "area", "service", "status", "eta", "description"],
+    kind: "read",
+    requiresOtp: false,
+  },
+  {
+    name: "book_appointment",
+    description: "Book a fiber install or technician visit for the verified customer.",
+    method: "POST",
+    urlTemplate: "{base}/appointments",
+    inputSchema: obj({
+      type: { type: "string", enum: ["fiber_install", "technician"] },
+      slot: {
+        type: "string",
+        format: "date-time",
+        description: "ISO 8601, e.g. 2026-12-03T09:00:00Z",
+      },
+    }),
+    outputFields: ["id", "type", "slot", "status"],
+    kind: "write",
+    requiresOtp: true,
+  },
+  {
+    name: "create_ticket",
+    description: "Open a support ticket for the verified customer.",
+    method: "POST",
+    urlTemplate: "{base}/tickets",
+    inputSchema: obj({
+      category: { type: "string", minLength: 1, maxLength: 50 },
+      description: { type: "string", minLength: 1, maxLength: 2000 },
+    }),
+    outputFields: ["id", "category", "status", "createdAt"],
+    kind: "write",
+    requiresOtp: true,
+  },
+  {
+    name: "apply_credit",
+    description: "Apply a goodwill credit (AED) to the verified customer's balance.",
+    method: "POST",
+    urlTemplate: "{base}/credits",
+    inputSchema: obj({
+      amountAed: { type: "number", exclusiveMinimum: 0, maximum: 500, multipleOf: 0.01 },
+      reason: { type: "string", minLength: 1, maxLength: 200 },
+    }),
+    outputFields: ["id", "amountAed", "reason", "createdAt"],
+    kind: "write",
+    requiresOtp: true,
+    idempotent: true,
+    approvalField: "amountAed",
+    approvalMax: 50,
+  },
+] as const;
+for (const a of rimalActions) {
+  const data = { ...a, authEnv: "TELCO_API_KEY", outputFields: [...a.outputFields] };
+  await db.action.upsert({
+    where: { tenantId_name: { tenantId: rimal.id, name: a.name } },
+    update: data,
+    create: { ...data, tenantId: rimal.id },
+  });
+}
+
 await publishConfig(wadi.id, wadiConfig);
 
 // Knowledge docs -> pending Sources; the engine's cron sweep indexes them. Changed content re-queues.

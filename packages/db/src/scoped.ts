@@ -1,5 +1,5 @@
 // Type-only import: the same code runs on the Node client and the workerd client.
-import type { PrismaClient } from "./generated/prisma/client.ts";
+import type { ActionCallStatus, Prisma, PrismaClient } from "./generated/prisma/client.ts";
 
 export type ChunkHit = { id: string; sourceId: string; content: string; score: number };
 
@@ -32,6 +32,34 @@ export function scoped(db: PrismaClient, tenantId: string) {
         take: n,
       });
       return rows.reverse();
+    },
+
+    /** Audit row for one action call; a pending_approval call gets its Approval in the same transaction. */
+    async recordActionCall(row: {
+      id: string;
+      conversationId: string;
+      actionName: string;
+      input: Prisma.InputJsonValue;
+      output?: Prisma.InputJsonValue;
+      status: ActionCallStatus;
+      reason?: string;
+    }) {
+      const call = db.actionCall.create({ data: { ...row, tenantId } });
+      if (row.status !== "pending_approval") return void (await call);
+      const approval = db.approval.create({
+        data: { tenantId, conversationId: row.conversationId, actionCallId: row.id },
+      });
+      await db.$transaction([call, approval]);
+    },
+
+    setConversationStatus(
+      conversationId: string,
+      status: "bot" | "waiting_human" | "human" | "closed",
+    ) {
+      return db.conversation.updateMany({
+        where: { id: conversationId, tenantId },
+        data: { status },
+      });
     },
 
     pendingSources() {

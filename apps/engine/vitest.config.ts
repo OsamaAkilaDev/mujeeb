@@ -1,5 +1,10 @@
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
+
+// Gate tests write audit rows to the dev Neon database, like packages/db's tests.
+const rootEnv = parseEnv(readFileSync(`${import.meta.dirname}/../../.env`, "utf8"));
 
 export default defineConfig({
   plugins: [
@@ -9,7 +14,7 @@ export default defineConfig({
       remoteBindings: false,
       miniflare: {
         bindings: {
-          DATABASE_URL: "postgresql://test",
+          DATABASE_URL: rootEnv.DATABASE_URL ?? "",
           GROQ_API_KEY: "test",
           TELCO_API_URL: "http://telco.test",
           TELCO_API_KEY: "test",
@@ -18,5 +23,5 @@ export default defineConfig({
     }),
   ],
   // first run transforms Prisma's generated client; give a cold cache room
-  test: { testTimeout: 15_000 },
+  test: { testTimeout: 15_000, hookTimeout: 60_000 },
 });
