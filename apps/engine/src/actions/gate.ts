@@ -181,7 +181,11 @@ export function toolsFor(deps: Deps, ctx: TurnCtx, actions: Action[]): Record<st
       phone: z.string().max(30).optional(),
       code: z.string().max(10).optional(),
     }),
-    execute: (input) => verifyCustomer(deps, ctx, input),
+    execute: (input) => {
+      const run = queue.then(() => verifyCustomer(deps, ctx, input));
+      queue = run.catch(() => {});
+      return run;
+    },
   });
 
   tools.handoff_to_human = tool({

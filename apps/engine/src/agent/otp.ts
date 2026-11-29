@@ -45,7 +45,7 @@ export async function verifyCustomer(
       actionName: "verify_customer",
       // never the code
       input: mask({
-        phone: input.phone,
+        phone: input.phone && normalizePhone(input.phone),
         codeSubmitted: input.code !== undefined,
       }) as Prisma.InputJsonValue,
       status,
@@ -77,8 +77,9 @@ export async function verifyCustomer(
       expiresAt: now + EXPIRY_MS,
       attempts: pending?.attempts ?? 0, // a new code never resets the brute-force count
     });
-    if (customer) deps.emit({ type: "otp", code });
-    return result("ok", "code sent to the number on file");
+    const reply = await result("ok", "code sent to the number on file");
+    if (customer) deps.emit({ type: "otp", code }); // persist, then broadcast
+    return reply;
   }
 
   if (!pending) return refuse("No code requested. Ask for the phone number and send a code first.");

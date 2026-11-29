@@ -3,6 +3,7 @@ import { createDb } from "@mujeeb/db";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { rimalConfig } from "../../../scripts/configs.ts";
 import type { TurnCtx } from "../src/actions/gate.ts";
+import { toolsFor } from "../src/actions/gate.ts";
 import { parseConfig } from "../src/agent/config.ts";
 import { verifyCustomer } from "../src/agent/otp.ts";
 import type { Deps } from "../src/deps.ts";
@@ -97,7 +98,7 @@ test("locks after 3 wrong codes", async () => {
   expect((await verifyCustomer(deps, ctx, { phone })).status).toBe("refused");
   expect(ctx.verifiedCustomer).toBeUndefined();
   const conv = await db.conversation.findUniqueOrThrow({ where: { id: conversationId } });
-  expect(conv.otpLockedUntil!.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
+  expect(conv.otpLockedUntil?.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
 });
 
 test("expired code is refused", async () => {
@@ -107,4 +108,19 @@ test("expired code is refused", async () => {
   const r = await verifyCustomer(deps, ctx, { code: sent[0] });
   expect(r.status).toBe("refused");
   expect(ctx.verifiedCustomer).toBeUndefined();
+});
+
+test("parallel wrong codes through the tool cannot beat the attempt limit", async () => {
+  await verifyCustomer(deps, ctx, { phone });
+  const right = sent[0] as string;
+  const run = toolsFor(deps, ctx, []).verify_customer?.execute as (i: unknown) => Promise<unknown>;
+  await Promise.all(Array.from({ length: 10 }, (_, i) => `00000${i}`).map((code) => run({ code })));
+  expect(((await run({ code: right })) as { status: string }).status).toBe("refused");
+  expect(ctx.verifiedCustomer).toBeUndefined();
+});
+
+test("audit never holds the raw phone", async () => {
+  await verifyCustomer(deps, ctx, { phone: "(050)1112233" });
+  const audit = await db.actionCall.findMany({ where: { tenantId, conversationId } });
+  expect(JSON.stringify(audit)).not.toContain("1112233");
 });
