@@ -98,6 +98,7 @@ async function upsertCustomer(
   name: string,
   phone: string,
   telcoCustomerId?: string,
+  demo = false,
 ) {
   const identity = await db.customerIdentity.findUnique({
     where: { tenantId_channel_externalId: { tenantId, channel: "phone", externalId: phone } },
@@ -105,18 +106,22 @@ async function upsertCustomer(
   if (identity) {
     await db.customer.update({
       where: { id: identity.customerId },
-      data: { name, telcoCustomerId },
+      data: { name, telcoCustomerId, demo },
     });
     return;
   }
-  const customer = await db.customer.create({ data: { tenantId, name, telcoCustomerId } });
+  const customer = await db.customer.create({ data: { tenantId, name, telcoCustomerId, demo } });
   await db.customerIdentity.create({
     data: { tenantId, customerId: customer.id, channel: "phone", externalId: phone },
   });
 }
 
 const rimal = await upsertTenant("rimal", "Rimal Telecom", "ar-AE");
-for (const [id, name, phone] of telcoCustomers) await upsertCustomer(rimal.id, name, phone, id);
+// Demo personas: the customers a visitor may act as (Arabic-speaking Fatima and Ahmed, English-speaking Sara).
+const personas = new Set(["c_fatima", "c_ahmed", "c_sara"]);
+for (const [id, name, phone] of telcoCustomers) {
+  await upsertCustomer(rimal.id, name, phone, id, personas.has(id));
+}
 
 // A second brand on the same platform, to prove tenant isolation in the demo.
 const wadi = await upsertTenant("wadi", "Wadi Mobile", "en-AE");

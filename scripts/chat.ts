@@ -1,18 +1,36 @@
-// `pnpm chat <tenant> [phone]`: a terminal client for the local engine (run `pnpm dev` first).
-// Opens the chat socket and the demo phone socket (the only one that receives OTP codes).
+// `pnpm chat <tenant> [persona]`: a terminal client for the local engine (run `pnpm dev` first).
+// `persona` is a demo persona's first name (e.g. fatima). With one, it also opens the demo phone
+// socket, the only one that receives that persona's OTP codes.
 import { createInterface } from "node:readline";
 
-const [tenant, phone] = process.argv.slice(2);
+const [tenant, personaName] = process.argv.slice(2);
 if (!tenant) {
-  console.error("usage: pnpm chat <tenant> [phone]");
+  console.error("usage: pnpm chat <tenant> [persona]");
   process.exit(1);
 }
 const base = process.env.ENGINE_URL ?? "http://127.0.0.1:8787";
 
+let persona: { id: string; name: string; phone: string } | undefined;
+if (personaName) {
+  const info = await fetch(`${base}/v1/${tenant}`);
+  if (!info.ok) {
+    console.error(`tenant lookup failed: ${info.status}`);
+    process.exit(1);
+  }
+  const { personas } = (await info.json()) as { personas: NonNullable<typeof persona>[] };
+  persona = personas.find((p) => p.name.split(" ")[0]?.toLowerCase() === personaName.toLowerCase());
+  if (!persona) {
+    console.error(
+      `no persona "${personaName}". Try: ${personas.map((p) => p.name.split(" ")[0]).join(", ")}`,
+    );
+    process.exit(1);
+  }
+}
+
 const res = await fetch(`${base}/v1/${tenant}/conversations`, {
   method: "POST",
   headers: { "content-type": "application/json" },
-  body: JSON.stringify({ channel: "web" }),
+  body: JSON.stringify({ channel: "web", personaId: persona?.id }),
 });
 if (res.status !== 201) {
   console.error(`create failed: ${res.status} ${await res.text()}`);
@@ -22,13 +40,15 @@ const { id, token } = (await res.json()) as { id: string; token: string };
 
 const open = (role: "chat" | "phone") =>
   new Promise<WebSocket>((resolve, reject) => {
-    const ws = new WebSocket(
-      `${base.replace("http", "ws")}/conversations/${id}/ws?token=${token}&role=${role}`,
-    );
+    const ws = new WebSocket(`${base.replace("http", "ws")}/conversations/${id}/ws?role=${role}`, [
+      "mujeeb",
+      token,
+    ]);
     ws.addEventListener("open", () => resolve(ws), { once: true });
     ws.addEventListener("error", () => reject(new Error(`${role} socket failed`)), { once: true });
   });
-const [chat, phoneSocket] = await Promise.all([open("chat"), open("phone")]);
+const chat = await open("chat");
+const phoneSocket = persona ? await open("phone") : undefined;
 
 let streaming = false;
 chat.addEventListener("message", (e) => {
@@ -45,13 +65,14 @@ chat.addEventListener("message", (e) => {
   } else if (ev.type === "status") console.log(`[status] ${ev.status}`);
   else if (ev.type === "error") console.log(`[error] ${ev.error}`);
 });
-phoneSocket.addEventListener("message", (e) => {
+phoneSocket?.addEventListener("message", (e) => {
   const ev = JSON.parse(String(e.data));
   if (ev.type === "otp") console.log(`[demo phone] code: ${ev.code}`);
 });
 
 console.log(`conversation ${id} on ${tenant}. Type a message; Ctrl+C to quit.`);
-if (phone) console.log(`hint: when asked to verify, give the phone ${phone}, then the code.`);
+if (persona)
+  console.log(`hint: when asked to verify, give the phone ${persona.phone}, then the code.`);
 const rl = createInterface({ input: process.stdin });
 rl.on("line", (line) => {
   const text = line.trim();

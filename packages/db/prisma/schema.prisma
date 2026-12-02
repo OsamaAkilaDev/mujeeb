@@ -40,6 +40,7 @@ model Customer {
   tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   name            String
   telcoCustomerId String?
+  demo            Boolean            @default(false)
   createdAt       DateTime           @default(now())
   identities      CustomerIdentity[]
   conversations   Conversation[]
@@ -111,6 +112,7 @@ model Message {
   content        String
   citations      Json?
   traceId        String?
+  flagged        Boolean      @default(false)
   createdAt      DateTime     @default(now())
 
   @@index([tenantId])

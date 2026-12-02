@@ -78,7 +78,7 @@ export async function verifyCustomer(
       attempts: pending?.attempts ?? 0, // a new code never resets the brute-force count
     });
     const reply = await result("ok", "code sent to the number on file");
-    if (customer) deps.emit({ type: "otp", code }); // persist, then broadcast
+    if (customer) deps.emit({ type: "otp", phone: normalizePhone(input.phone), code }); // persist, then broadcast
     return reply;
   }
 

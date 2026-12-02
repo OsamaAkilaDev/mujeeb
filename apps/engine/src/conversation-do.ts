@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 import { runTurn } from "./agent/turn.ts";
 import { type Deps, depsFromEnv } from "./deps.ts";
+import { Session } from "./token.ts";
 
 const Inbound = z.object({ type: z.literal("message"), text: z.string().min(1).max(4000) });
 
@@ -33,13 +34,20 @@ export class ConversationDO extends DurableObject<Env> {
     }
     const conversationId = request.headers.get("x-conversation-id");
     if (!conversationId) return new Response("missing conversation", { status: 400 });
-    // ponytail: demo stand-in for SMS: the requester receives the code; 1b must gate role=phone
-    // to the demo page's persona flow or deliver by SMS.
+    // Set by the Worker after it verified the token; clients can't reach the DO any other way.
+    const session = Session.safeParse(JSON.parse(request.headers.get("x-session") ?? "null")).data;
+    if (!session) return new Response("missing session", { status: 400 });
+    // The phone socket is the demo stand-in for SMS. It only exists for a persona session.
     const role = new URL(request.url).searchParams.get("role") === "phone" ? "phone" : "chat";
+    if (role === "phone" && !session.demoPhone) return new Response("no persona", { status: 403 });
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [role]);
-    server.serializeAttachment({ conversationId });
-    return new Response(null, { status: 101, webSocket: client });
+    server.serializeAttachment({ conversationId, demoPhone: session.demoPhone });
+    return new Response(null, {
+      status: 101,
+      webSocket: client,
+      headers: { "Sec-WebSocket-Protocol": "mujeeb" },
+    });
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
@@ -72,7 +80,14 @@ export class ConversationDO extends DurableObject<Env> {
 
   private broadcast(event: { type: string; [k: string]: unknown }) {
     const data = JSON.stringify(event);
-    for (const socket of this.ctx.getWebSockets(event.type === "otp" ? "phone" : undefined)) {
+    const otp = event.type === "otp";
+    for (const socket of this.ctx.getWebSockets(otp ? "phone" : undefined)) {
+      // a code goes only to the phone of the persona it was issued for
+      if (
+        otp &&
+        (socket.deserializeAttachment() as { demoPhone?: string }).demoPhone !== event.phone
+      )
+        continue;
       try {
         socket.send(data);
       } catch {} // a socket mid-close must not stop delivery to the others

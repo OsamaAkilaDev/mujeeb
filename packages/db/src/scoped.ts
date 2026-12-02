@@ -14,6 +14,22 @@ export function scoped(db: PrismaClient, tenantId: string) {
       });
     },
 
+    /** Demo personas: the only customers a visitor may act as. */
+    async demoPersonas() {
+      const rows = await db.customer.findMany({
+        where: { tenantId, demo: true },
+        select: {
+          id: true,
+          name: true,
+          identities: { where: { channel: "phone" }, select: { externalId: true } },
+        },
+        orderBy: { name: "asc" },
+      });
+      return rows.flatMap((r) =>
+        r.identities[0] ? [{ id: r.id, name: r.name, phone: r.identities[0].externalId }] : [],
+      );
+    },
+
     findCustomer(id: string) {
       return db.customer.findFirst({ where: { id, tenantId } });
     },
