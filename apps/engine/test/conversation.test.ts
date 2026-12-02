@@ -9,6 +9,8 @@ import { signSession } from "../src/token.ts";
 const db = createDb(env);
 const slug = `t-${crypto.randomUUID().slice(0, 8)}`;
 let otherVersionId = "";
+let realId = "";
+let foreignId = "";
 const fatima = { phone: "+971501234567", id: "" };
 const ahmed = { phone: "+971502345678", id: "" };
 
@@ -27,8 +29,31 @@ beforeAll(async () => {
   await db.configVersion.create({
     data: { tenantId: tenant.id, status: "published", config: rimalConfig },
   });
-  await db.customer.create({ data: { tenantId: tenant.id, name: "Real Person" } }); // not a persona
+  // Not a persona, but it has a phone: only the demo filter keeps it private.
+  const real = await db.customer.create({ data: { tenantId: tenant.id, name: "Real Person" } });
+  realId = real.id;
+  await db.customerIdentity.create({
+    data: {
+      tenantId: tenant.id,
+      customerId: real.id,
+      channel: "phone",
+      externalId: "+971509998877",
+    },
+  });
   const other = await db.tenant.create({ data: { slug: `${slug}-o`, name: "Other" } });
+  // A demo persona of another tenant must not be usable here.
+  const foreign = await db.customer.create({
+    data: { tenantId: other.id, name: "Foreign Demo", demo: true },
+  });
+  foreignId = foreign.id;
+  await db.customerIdentity.create({
+    data: {
+      tenantId: other.id,
+      customerId: foreign.id,
+      channel: "phone",
+      externalId: "+971507776655",
+    },
+  });
   otherVersionId = (await db.configVersion.create({ data: { tenantId: other.id, config: {} } })).id;
 });
 afterAll(() => db.tenant.deleteMany({ where: { slug: { startsWith: slug } } }));
@@ -65,7 +90,9 @@ test("ws without a valid token is 401", async () => {
 
   expect((await ws(id)).status).toBe(401);
   expect((await ws(id, "x")).status).toBe(401);
-  const forged = `${token.slice(0, -1)}${token.endsWith("A") ? "B" : "A"}`;
+  // first signature char: all 6 of its bits count (the last char of a 32-byte MAC has 2 spare bits)
+  const at = token.indexOf(".") + 1;
+  const forged = `${token.slice(0, at)}${token[at] === "A" ? "B" : "A"}${token.slice(at + 1)}`;
   expect((await ws(id, forged)).status).toBe(401);
   const other = (await (await create({ channel: "web" })).json()) as { token: string };
   expect((await ws(id, other.token)).status).toBe(401);
@@ -81,6 +108,10 @@ test("ws without a valid token is 401", async () => {
   expect(info.personas.map((p) => p.name)).toEqual(["Ahmed Hassan", "Fatima Al Mansoori"]);
   expect((await exports.default.fetch("https://e/v1/no-such-tenant")).status).toBe(404);
   expect((await create({ channel: "web", personaId: "nope" })).status).toBe(404);
+  // non-demo customer of this tenant, and a demo persona of another tenant: neither is usable or listed
+  expect((await create({ channel: "web", personaId: realId })).status).toBe(404);
+  expect((await create({ channel: "web", personaId: foreignId })).status).toBe(404);
+  expect(JSON.stringify(info)).not.toContain("Real Person");
 
   expect((await create({ channel: "web" }, {}, "no-such-tenant")).status).toBe(404);
   // Sandbox configs need the admin key, and only the tenant's own versions.
