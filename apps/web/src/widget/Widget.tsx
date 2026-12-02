@@ -23,9 +23,11 @@ export type Options = {
   onKeyRejected?(): void;
   /** Plays recorded events instead of opening a chat. `at` is milliseconds from the start. */
   replay?: readonly Step[];
+  /** Text to start the composer with. */
+  draft?: string;
 };
 export type Step = { at: number; event: Action };
-export type Control = { key?: string; ask?(text: string): void };
+export type Control = { key?: string; draft?: string; ask?(text: string): void };
 type Info = {
   agentName: Record<Lang, string>;
   disclosure: Record<Lang, string>;
@@ -96,7 +98,7 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
   // ready = the history arrived, so a message sent now can't be mistaken for a lost one
   const [link, setLink] = useState<"none" | "connecting" | "ready" | "lost">("none");
   const [shown, setShown] = useState(!!o.target);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(o.draft ?? "");
   const [starting, setStarting] = useState<false | "quiet" | "check">(false);
   const socket = useRef<ReturnType<typeof connect>>(undefined);
   const gone = useRef(false);
@@ -249,6 +251,7 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
       setStarting(false);
     }
   }
+  control.draft = text;
   control.ask = (q) => {
     setText(q);
     input.current?.focus();

@@ -4,21 +4,24 @@ import { connect, type Session } from "../widget/socket.ts";
 import type { Lang } from "../widget/strings.ts";
 import { strings } from "./strings.ts";
 
-/** The latest codes sent to this persona's phone, newest first. */
+/** The latest codes sent to this persona's phone, newest first. They outlive a remount of the chat. */
 export function useCodes(session: Session | null) {
-  const [codes, setCodes] = useState<string[]>([]);
+  const [box, setBox] = useState<{ id: string; codes: string[] }>({ id: "", codes: [] });
+  const { id = "", token = "" } = session ?? {};
   useEffect(() => {
-    setCodes([]);
-    if (!session) return;
-    const sock = connect(session, "phone", {
+    if (!id) return;
+    setBox((b) => (b.id === id ? b : { id, codes: [] }));
+    const sock = connect({ id, token }, "phone", {
       event(e: { type: string; code?: string }) {
         // the phone socket also gets the chat's other events
-        if (e.type === "otp" && e.code) setCodes((c) => [e.code as string, ...c].slice(0, 3));
+        const { code } = e;
+        if (e.type === "otp" && code)
+          setBox((b) => ({ id, codes: [code, ...b.codes].slice(0, 3) }));
       },
     });
     return () => sock.close();
-  }, [session]);
-  return codes;
+  }, [id, token]);
+  return box.id === id ? box.codes : [];
 }
 
 /** A phone beside the chat on wide screens, a notification strip above it on narrow ones. */
@@ -40,10 +43,10 @@ export function Phone({
       className="rounded-[20px] bg-solid p-2 xl:h-[500px] xl:rounded-[40px] xl:p-3"
     >
       <div className="flex min-h-full flex-col gap-2 rounded-[14px] bg-bg p-3 xl:h-full xl:rounded-[28px]">
-        <p className="flex items-center gap-2 text-[0.8125rem] text-muted xl:mb-4 xl:flex-col xl:gap-1 xl:pt-4 xl:text-center">
+        <p className="flex flex-wrap items-center gap-x-2 text-[0.8125rem] text-muted xl:mb-4 xl:flex-col xl:gap-1 xl:pt-4 xl:text-center">
           <DeviceMobileIcon aria-hidden className="size-5" />
           <span>{t.phone(name)}</span>
-          <bdi dir="ltr" className="tabular-nums">
+          <bdi dir="ltr" className="whitespace-nowrap tabular-nums">
             {number.replace(/^(\+971)(\d{2})(\d{3})(\d{4})$/, "$1 $2 $3 $4")}
           </bdi>
         </p>
@@ -62,7 +65,7 @@ export function Phone({
               </span>
               <bdi
                 dir="ltr"
-                className="block text-[1.75rem] leading-snug font-semibold tracking-wide tabular-nums"
+                className="block w-fit text-[1.75rem] leading-snug font-semibold tracking-wide tabular-nums"
               >
                 {code}
               </bdi>

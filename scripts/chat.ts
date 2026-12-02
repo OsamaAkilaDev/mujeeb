@@ -94,7 +94,7 @@ phoneSocket?.addEventListener("message", (e) => {
   console.log(`[demo phone] code: ${ev.code}`);
 });
 
-console.log(`conversation ${id} on ${tenant}. Type a message; Ctrl+C to quit.`);
+console.log(`conversation ${id} on ${tenant}. Type a message; Ctrl+D to quit.`);
 if (persona)
   console.log(`hint: when asked to verify, give the phone ${persona.phone}, then the code.`);
 const rl = createInterface({ input: process.stdin });

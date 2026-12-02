@@ -1,4 +1,4 @@
-import { CheckCircleIcon } from "@phosphor-icons/react";
+import { CheckCircleIcon, CircleIcon } from "@phosphor-icons/react";
 import type { Lang } from "../widget/strings.ts";
 import { strings } from "./strings.ts";
 
@@ -29,7 +29,7 @@ export function PersonaPicker({
           <input
             type="radio"
             name="persona"
-            className="peer sr-only"
+            className="sr-only"
             checked={p.id === value}
             onChange={() => onPick(p.id)}
           />
@@ -41,9 +41,10 @@ export function PersonaPicker({
               {t.situation[first(p)]}
             </span>
           </span>
+          <CircleIcon aria-hidden className="size-5 text-muted group-has-checked:hidden" />
           <CheckCircleIcon
             aria-hidden
-            className="invisible size-5 text-accent peer-checked:visible"
+            className="hidden size-5 text-accent group-has-checked:block"
           />
         </label>
       ))}

@@ -27,6 +27,7 @@ export function Chat({
   onKeyRejected(): void;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const draft = useRef(""); // typed text survives a language, persona or replay switch
   const on = useRef({ onSession, onBusy, onKeyRejected });
   on.current = { onSession, onBusy, onKeyRejected };
   useEffect(() => {
@@ -36,6 +37,7 @@ export function Chat({
       lang,
       personaId,
       replay,
+      draft: replay ? "" : draft.current,
       target: box.current,
       onSession: (s) => on.current.onSession(s),
       onBusy: (b) => on.current.onBusy(b),
@@ -44,6 +46,7 @@ export function Chat({
     handle.current = chat;
     return () => {
       handle.current = null;
+      if (!replay) draft.current = chat.draft();
       on.current.onSession(null);
       // React can't unmount another root while it is rendering this one
       queueMicrotask(() => chat.close());
@@ -53,5 +56,10 @@ export function Chat({
   useEffect(() => {
     handle.current?.setKey(groqKey);
   }, [groqKey, lang, personaId, replay, handle]);
-  return <div ref={box} className="h-[min(680px,calc(100dvh-32px))] min-h-[480px]" />;
+  return (
+    <div
+      ref={box}
+      className="h-[min(680px,calc(100dvh-180px))] min-h-[380px] xl:h-[min(680px,calc(100dvh-104px))]"
+    />
+  );
 }

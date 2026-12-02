@@ -28,6 +28,7 @@
   }
 }
 @theme inline {
+  --breakpoint-xl: 1080px;
   --font-sans: "Alexandria Variable", system-ui, sans-serif;
   --color-bg: var(--bg);
   --color-surface: var(--surface);
