@@ -4,7 +4,7 @@
 
 **Goal:** Anyone can open a public URL, pick a demo customer, and chat with Rimal's agent in English or Arabic, without being able to verify as someone else's customer or drain the free LLM quota.
 
-**Architecture:** The engine Worker also serves the web app as static assets, so there is one origin, no CORS and still two Workers. Conversation creation is gated by Turnstile and a per-IP limit. Each turn is gated inside the conversation's Durable Object by a queue cap, a per-IP limit and a per-tenant daily budget. Counters live in a second Durable Object class, `LimitsDO`. The chat widget is its own bundle mounted in Shadow DOM, and the demo page hosts it beside a simulated phone.
+**Architecture:** The engine Worker also serves the web app as static assets, so there is one origin, no CORS and still two Workers. Conversation creation is gated by Turnstile and a per-IP limit. Each turn is gated inside the conversation's Durable Object by a queue cap, a per-IP limit and one daily budget shared by all tenants. Counters live in a second Durable Object class, `LimitsDO`. The chat widget is its own bundle mounted in Shadow DOM, and the demo page hosts it beside a simulated phone.
 
 **Tech Stack:**
 
@@ -36,7 +36,7 @@
 - Limits (author's calls, all plain constants in one file):
   - 10 new conversations per IP per hour.
   - 6 turns per IP per minute.
-  - 80 turns per tenant per UTC day (spec §23 estimates 80–100).
+  - 80 turns per UTC day on our keys, shared by all tenants (spec §23 estimates 80–100).
   - 2 turns waiting per conversation.
   - 8 tool calls per turn.
 - Raw IPs are never stored or logged, only an HMAC of them.
@@ -101,11 +101,11 @@
 
 - **Produces `LimitsDO.take(bucket: string, limit: number, windowMs: number): Promise<boolean>`.**
   - It is an RPC method using a fixed window, `Math.floor(now / windowMs)`, so the daily window resets at 00:00 UTC.
-  - Addressed by `idFromName("ip:<hash>")` or `idFromName("tenant:<id>")`.
+  - Addressed by `idFromName("ip:<hash>")` or `idFromName("shared")`.
   - An alarm deletes the object's storage 25 hours after its last use.
 - **Produces `verifyTurnstile(secret, token, ip, fetch): Promise<boolean>`.** A network failure returns `false` (fail closed).
 - **`POST /v1/:tenant/conversations`** requires `turnstileToken`. Order: body → per-IP limit (429) → Turnstile (403) → create. A valid `x-admin-key` does not skip it.
-- **Per turn, in `webSocketMessage`, in this order:** queue cap → `{type:"error", code:"slow_down"}`; per-IP turns → the same; tenant budget → `{type:"busy"}`. None of these persists the message or calls a model.
+- **Per turn, in `webSocketMessage`, in this order:** queue cap → `{type:"error", code:"slow_down"}`; per-IP turns → the same; shared budget → `{type:"busy"}`. None of these persists the message or calls a model.
 - **Env:** `TURNSTILE_SECRET` and `TURNSTILE_SITEKEY` are REQUIRED. `GET /v1/:tenant` also returns `turnstileSitekey`. Bootstrap writes the always-pass test pair when they are missing locally.
 
 **Why no separate OTP-guess counter:** each conversation allows 3 wrong codes and an IP can open 10 conversations an hour. That is 30 guesses an hour out of 1,000,000. A per-phone lock would let one visitor lock a persona for everybody.
@@ -131,7 +131,7 @@
 
 - **Visitor's own key:**
   - An inbound message may carry `groqKey`, matching `^gsk_[A-Za-z0-9]{20,100}$`.
-  - That turn uses `chain: (tier) => modelChain({ GROQ_API_KEY: "" }, tier, groqKey)`, so only their key is used. It skips the tenant budget, but not the queue or IP limits.
+  - That turn uses `chain: (tier) => modelChain({ GROQ_API_KEY: "" }, tier, groqKey)`, so only their key is used. It skips the shared budget, but not the queue or IP limits.
   - A 401 or 403 from the provider emits `{type:"error", code:"key_rejected"}`.
   - **Ruling:** the follow-ups doc suggested falling back to the shared key. For visitors that would be a way around the budget. The fallback stays right for tenant keys (Phase 3).
 - **Error events carry a code:** `try_again | slow_down | key_rejected | invalid_message`. The widget owns the wording in both languages.
@@ -254,7 +254,7 @@
 - [ ] **Step 4: Set the engine's new secrets through stdin,** never printing them: `SESSION_SECRET`, `ADMIN_KEY`, both Turnstile keys and the fallback provider keys. Prod gets its own random `SESSION_SECRET` and `ADMIN_KEY`, not the dev ones.
 - [ ] **Step 5: Build the web app, then deploy the engine.** Redeploy mock-telco only if it changed.
 - [ ] **Step 6: Check prod.**
-  - `/health` returns `{"ok":true}`, and the knowledge sources turn `ready` within 5 minutes.
+  - `/health` returns `{"ok":true}`, and the knowledge sources turn `ready` after the next hourly sweep (up to an hour).
   - In a browser, run one Arabic and one English conversation through OTP.
   - With `curl`, creating a conversation without a Turnstile token returns 400, and with a fake one 403.
   - In the Worker's logs, look for Error 1102 or `exceededCpu`. Record the CPU per turn in `docs/spike-results.md`.

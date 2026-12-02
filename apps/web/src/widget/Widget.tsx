@@ -7,7 +7,16 @@ import {
 } from "@phosphor-icons/react";
 import { type FormEvent, memo, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { connect, expired, type Session } from "./socket.ts";
-import { type Action, digits, initial, type Message, numbers, parts, reduce } from "./state.ts";
+import {
+  type Action,
+  digits,
+  initial,
+  MAX_CHARS,
+  type Message,
+  numbers,
+  parts,
+  reduce,
+} from "./state.ts";
 import { type Lang, strings } from "./strings.ts";
 import { turnstileToken } from "./turnstile.ts";
 
@@ -27,7 +36,7 @@ export type Options = {
   draft?: string;
 };
 export type Step = { at: number; event: Action };
-export type Control = { key?: string; draft?: string; ask?(text: string): void };
+export type Control = { key?: string; draft?(): string; ask?(text: string): void };
 type Info = {
   agentName: Record<Lang, string>;
   disclosure: Record<Lang, string>;
@@ -102,6 +111,8 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
   const [starting, setStarting] = useState<false | "quiet" | "check">(false);
   const socket = useRef<ReturnType<typeof connect>>(undefined);
   const gone = useRef(false);
+  // the first message is on screen but not on a socket yet, so closing the widget would lose it
+  const unposted = useRef(false);
   const log = useRef<HTMLOListElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const launcher = useRef<HTMLButtonElement>(null);
@@ -147,7 +158,9 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
           if (!first) return dispatch(e);
           // a new chat: its history is empty and knows nothing of the message still on screen
           const { text, nonce } = first;
-          if (post(text, nonce)) first = undefined;
+          if (!post(text, nonce)) return;
+          first = undefined;
+          unposted.current = false;
         },
       });
     },
@@ -217,15 +230,17 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
   const canSend = !s.pending && !starting && (link === "ready" || link === "none");
 
   async function send(raw: string) {
-    const text = digits(raw.trim().slice(0, 4000));
+    const text = digits(raw.trim().slice(0, MAX_CHARS));
+    const rest = raw.trim().slice(MAX_CHARS); // text given back can outgrow the box: never drop it
     if (!text || !canSend) return;
     if (socket.current) {
-      if (post(text)) setText("");
+      if (post(text)) setText(rest);
       return;
     }
     const nonce = crypto.randomUUID();
+    unposted.current = true;
     setStarting("quiet");
-    setText("");
+    setText(rest);
     dispatch({ type: "sent", text, nonce });
     try {
       const { turnstileSitekey } = info ?? (await loadInfo());
@@ -251,7 +266,7 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
       setStarting(false);
     }
   }
-  control.draft = text;
+  control.draft = () => [unposted.current && s.pending?.text, text].filter(Boolean).join("\n");
   control.ask = (q) => {
     setText(q);
     input.current?.focus();
@@ -367,7 +382,7 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
             rows={1}
             dir="auto"
             value={text}
-            maxLength={4000}
+            maxLength={MAX_CHARS}
             aria-label={t.placeholder}
             placeholder={t.placeholder}
             onChange={(e) => setText(e.target.value)}

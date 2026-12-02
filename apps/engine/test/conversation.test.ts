@@ -128,6 +128,27 @@ test("ws without a valid token is 401", async () => {
   );
 });
 
+test("tenant info is cached for 10 minutes, unknown tenants included", async () => {
+  const cached = `${slug}-cache`;
+  const get = async () => {
+    const res = await exports.default.fetch(`https://e/v1/${cached}`);
+    return [res.status, ((await res.json()) as { name?: string }).name];
+  };
+  expect(await get()).toEqual([404, undefined]);
+  const { id: tenantId } = await db.tenant.create({ data: { slug: cached, name: "Cached" } });
+  await db.configVersion.create({ data: { tenantId, status: "published", config: rimalConfig } });
+  expect(await get()).toEqual([404, undefined]);
+  const t0 = Date.now();
+  const now = vi.spyOn(Date, "now").mockImplementation(() => t0 + 10 * 60_000 + 5000);
+  try {
+    expect(await get()).toEqual([200, "Cached"]);
+    await db.tenant.update({ where: { id: tenantId }, data: { name: "Renamed" } });
+    expect(await get()).toEqual([200, "Cached"]);
+  } finally {
+    now.mockRestore();
+  }
+});
+
 test("two messages sent back to back produce two turns in order", async () => {
   const { id, token } = (await (await create({ channel: "web" })).json()) as {
     id: string;
@@ -365,10 +386,9 @@ test("a failed history query sends try_again and keeps the socket usable", async
 
 test("a rejected visitor key says so and never uses the shared chain", async () => {
   const { id, token } = await persona(fatima);
-  const { tenantId } = await db.conversation.findUniqueOrThrow({ where: { id } });
   // the daily budget is spent: a turn on the visitor's own key doesn't need it
-  const { limit, windowMs } = LIMIT.turnsPerTenant;
-  const counter = env.LIMITS.get(env.LIMITS.idFromName(`tenant:${tenantId}`));
+  const { limit, windowMs } = LIMIT.turnsShared;
+  const counter = env.LIMITS.get(env.LIMITS.idFromName("shared"));
   for (let i = 0; i < limit; i++) await counter.take("turns", limit, windowMs);
 
   const key = `gsk_${"a1B2".repeat(10)}`;
@@ -400,5 +420,6 @@ test("a rejected visitor key says so and never uses the shared chain", async () 
     expect(auth).toEqual([`Bearer ${key}`]);
   } finally {
     spy.mockRestore();
+    await runInDurableObject(counter, (_i, state) => state.storage.deleteAll());
   }
 });

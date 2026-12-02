@@ -267,7 +267,7 @@ for (const a of rimalActions) {
 
 await publishConfig(wadi.id, wadiConfig);
 
-// Knowledge docs -> pending Sources; the engine's cron sweep indexes them. Changed content re-queues.
+// Knowledge docs -> pending Sources; the engine's cron sweep indexes them. Changed content and failed sources re-queue.
 for (const file of readdirSync("scripts/knowledge").filter((f) => f.endsWith(".md"))) {
   const content = readFileSync(`scripts/knowledge/${file}`, "utf8");
   // visitors see the title on source cards; sources seeded earlier were titled by file name
@@ -280,7 +280,7 @@ for (const file of readdirSync("scripts/knowledge").filter((f) => f.endsWith(".m
     await db.source.update({ where: { id: existing.id }, data: { title } });
   if (!existing) {
     await db.source.create({ data: { tenantId: rimal.id, kind: "faq", title, content } });
-  } else if (existing.content !== content) {
+  } else if (existing.content !== content || existing.status === "error") {
     await db.source.update({ where: { id: existing.id }, data: { content, status: "pending" } });
   }
 }

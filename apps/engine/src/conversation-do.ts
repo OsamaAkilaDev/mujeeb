@@ -3,7 +3,7 @@ import { scoped } from "@mujeeb/db";
 import { z } from "zod";
 import { runTurn } from "./agent/turn.ts";
 import { type Deps, depsFromEnv } from "./deps.ts";
-import { LIMIT, take } from "./limits.ts";
+import { LIMIT, spend, take } from "./limits.ts";
 import { modelChain } from "./llm/router.ts";
 import { Session } from "./token.ts";
 import { GROQ_KEYS, redact, withTimeout } from "./util.ts";
@@ -13,7 +13,7 @@ const Inbound = z.object({
   text: z
     .string()
     .min(1)
-    .max(4000)
+    .max(LIMIT.messageChars)
     // a key pasted into the chat box must not be saved or reach a model
     .transform((t) => t.replace(GROQ_KEYS, "[groq_key]")),
   /** The client's id for this message: echoed on its events, so the client knows what became of it. */
@@ -25,9 +25,14 @@ const GroqKey = z
   .regex(/^gsk_[A-Za-z0-9]{20,100}$/)
   .optional();
 
-/** Events a socket may have waiting for its history; only a flood gets this far. */
-const MAX_QUEUE = 100;
-
+/** What a socket keeps across hibernation. */
+type Attachment = {
+  conversationId: string;
+  demoPhone?: string;
+  exp: number;
+  ip: string;
+  tenantId: string;
+};
 type Event = { type: string; [k: string]: unknown };
 type ErrorCode = "try_again" | "slow_down" | "key_rejected" | "invalid_message";
 const error = (code: ErrorCode): Event => ({ type: "error", code });
@@ -73,6 +78,9 @@ export class ConversationDO extends DurableObject<Env> {
   // waiting nonces a reconnected socket was told about: their refusal can't go to the old socket only
   private listed = new Set<string>();
   private joining = new Map<WebSocket, Joining>();
+  // times of each socket's latest refusals (in memory only), and sockets closed for abuse or expiry
+  private refused = new WeakMap<WebSocket, number[]>();
+  private dropped = new WeakSet<WebSocket>();
   // a reply is part-way through streaming
   private streaming = false;
 
@@ -151,14 +159,17 @@ export class ConversationDO extends DurableObject<Env> {
     // The phone socket is the demo stand-in for SMS. It only exists for a persona session.
     const role = new URL(request.url).searchParams.get("role") === "phone" ? "phone" : "chat";
     if (role === "phone" && !session.demoPhone) return new Response("no persona", { status: 403 });
+    if (this.ctx.getWebSockets().length >= LIMIT.socketsPerConversation)
+      return new Response("too many connections", { status: 429 });
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [role]);
     server.serializeAttachment({
       conversationId,
       demoPhone: session.demoPhone,
+      exp: session.exp,
       ip: session.ip,
       tenantId: session.tenantId,
-    });
+    } satisfies Attachment);
     if (role === "chat") this.ctx.waitUntil(this.join(server, conversationId, session.tenantId));
     return new Response(null, {
       status: 101,
@@ -167,24 +178,48 @@ export class ConversationDO extends DurableObject<Env> {
     });
   }
 
+  /** 1008 tells the widget not to come straight back. */
+  private drop(ws: WebSocket, reason: string) {
+    this.dropped.add(ws);
+    this.joining.delete(ws);
+    try {
+      ws.close(1008, reason);
+    } catch {} // already closed
+  }
+
+  /** Answers a frame that gets no turn. A socket that keeps sending them is closed. */
+  private refuse(ws: WebSocket, event: Event, relay = false) {
+    if (relay) this.broadcast({ ...event, relayed: true });
+    else this.send(ws, event);
+    const { limit, windowMs } = LIMIT.refusedFrames;
+    const now = Date.now();
+    const recent = (this.refused.get(ws) ?? []).filter((t) => t > now - windowMs);
+    recent.push(now);
+    this.refused.set(ws, recent);
+    if (recent.length >= limit) this.drop(ws, "too many refused messages");
+  }
+
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
+    if (this.dropped.has(ws)) return; // frames already on their way when it was closed
+    const { conversationId, exp, ip } = ws.deserializeAttachment() as Attachment;
+    // the token was checked when the socket opened; a socket must not outlive it
+    if (exp <= Date.now()) return this.drop(ws, "expired");
     const msg = parse(raw);
     // only the chat socket talks to the agent; the phone socket is receive-only
     if (!msg || !this.ctx.getTags(ws).includes("chat"))
-      return this.send(ws, error("invalid_message"));
+      return this.refuse(ws, error("invalid_message"));
     const key = GroqKey.safeParse(msg.groqKey);
-    if (!key.success) return this.send(ws, { ...error("key_rejected"), nonce: msg.nonce });
+    if (!key.success) return this.refuse(ws, { ...error("key_rejected"), nonce: msg.nonce });
     const groqKey = key.data;
-    const { conversationId, ip, tenantId } = ws.deserializeAttachment() as {
-      conversationId: string;
-      ip: string;
-      tenantId: string;
-    };
     // A visitor's own key lives in this call only, and that turn can reach no other key.
     const { nonce } = msg;
+    let tokens = 0;
     const deps: Deps = {
       ...this.getDeps(),
       ...(groqKey && { chain: (tier) => modelChain({ GROQ_API_KEY: "" }, tier, groqKey) }),
+      spent: (n) => {
+        tokens = n;
+      },
       emit: (e) => {
         const own = e.type === "error" || (e.type === "message" && e.role === "customer");
         if (own && nonce && e.type === "message") {
@@ -195,17 +230,15 @@ export class ConversationDO extends DurableObject<Env> {
       },
     };
     // Cap: one running plus LIMIT.waitingTurns waiting. No await before the reservation.
-    if (this.inFlight > LIMIT.waitingTurns) return this.send(ws, { ...error("slow_down"), nonce });
+    if (this.inFlight > LIMIT.waitingTurns)
+      return this.refuse(ws, { ...error("slow_down"), nonce });
     this.inFlight++;
     if (nonce) this.waiting.add(nonce);
     // Checks run inside the chain so turns keep their arrival order. A refused message
     // stops at its check: it never reaches the next one, is never persisted, and gets no model call.
     this.turn = this.turn
       .then(async () => {
-        const refuse = (e: Event) =>
-          nonce && this.listed.has(nonce)
-            ? this.broadcast({ ...e, relayed: true })
-            : this.send(ws, e);
+        const refuse = (e: Event) => this.refuse(ws, e, !!nonce && this.listed.has(nonce));
         const slow = { ...error("slow_down"), nonce };
         const busy = { type: "busy", nonce };
         // The shared daily limits protect our keys. A turn on the visitor's own key has its own,
@@ -214,7 +247,7 @@ export class ConversationDO extends DurableObject<Env> {
           ? ([[`ip:${ip}`, "keyed-day", LIMIT.keyedTurnsPerIpDay, busy]] as const)
           : ([
               [`ip:${ip}`, "turns-day", LIMIT.turnsPerIpDay, busy],
-              [`tenant:${tenantId}`, "turns", LIMIT.turnsPerTenant, busy],
+              ["shared", "turns", LIMIT.turnsShared, busy],
             ] as const);
         const rules = [[`ip:${ip}`, "turns", LIMIT.turnsPerIp, slow], ...daily] as const;
         // windows already known to be full are refused before any take, without a round trip
@@ -234,6 +267,7 @@ export class ConversationDO extends DurableObject<Env> {
           }
         }
         await this.runTurn(deps, { conversationId, storage: this.ctx.storage }, msg.text);
+        if (!groqKey) await spend(this.env, ip, tokens); // before the next turn's check
       })
       .catch((e) => {
         console.error("turn failed", redact(e));
@@ -265,7 +299,7 @@ export class ConversationDO extends DurableObject<Env> {
     if (queue) {
       // deltas are never replayed: the finished message carries the whole text
       if (event.type === "delta") return;
-      if (queue.length < MAX_QUEUE) return void queue.push(event);
+      if (queue.length < LIMIT.eventsBeforeHistory) return void queue.push(event);
       this.joining.delete(ws);
       try {
         ws.close(1013, "too many events");
@@ -284,11 +318,7 @@ export class ConversationDO extends DurableObject<Env> {
     const otp = event.type === "otp";
     for (const socket of this.ctx.getWebSockets(otp ? "phone" : undefined)) {
       // a code goes only to the phone of the persona it was issued for
-      if (
-        otp &&
-        (socket.deserializeAttachment() as { demoPhone?: string }).demoPhone !== event.phone
-      )
-        continue;
+      if (otp && (socket.deserializeAttachment() as Attachment).demoPhone !== event.phone) continue;
       const j = this.joining.get(socket);
       if (j && !j.queue) {
         if (event.type === "delta" && j.muted) continue;

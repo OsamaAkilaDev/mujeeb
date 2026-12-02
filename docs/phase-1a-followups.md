@@ -2,35 +2,16 @@
 
 These items came out of the Phase 1a reviews. Each one is assigned to the phase that has to deal with it.
 
-## Must fix before the 1b deploy
+## Before the 1b deploy
 
-- **OTP is a demo stand-in.**
-  - Problem: the `role=phone` socket is chosen by the client itself. Whoever asks for a code receives it, so on a public deploy anyone can verify as any customer.
-  - Fix: gate `role=phone` to the demo persona flow, or deliver codes by SMS.
-- **Too many subrequests in the worst case.**
-  - Problem: the worst-case turn makes about 45 subrequests, over the 40 target.
-  - Fix: cap tool calls per turn.
-- **Unbounded turn queue.**
-  - Problem: each conversation's turn queue has no limit.
-  - Fix: cap it together with the public guards (Turnstile, rate limits, daily budget).
-- **OTP attempts reset per conversation.**
-  - Problem: starting a new conversation resets the attempt counter.
-  - Fix: add per-IP and per-phone limits.
-- **Weak socket token.**
-  - Problem: the token is in the query string and never expires.
-  - Fix: add an expiry. Consider moving it to the `Sec-WebSocket-Protocol` header.
-- **Existence leak in refusals.**
-  - Problem: "Record belongs to another customer" tells the caller that the record exists.
-  - Fix: use the same wording as a 404.
-- **BYOK key failures.**
-  - Problem: a bad BYOK key (401/403) rethrows instead of falling back to the shared key.
-  - Fix: fall back to the shared key.
 - **Resumed turns on other providers.**
-  - Problem: unverified whether gpt-oss reasoning parts are handled when a turn resumes on Gemini or OpenRouter.
-  - Fix: confirm the adapters handle them.
-- **Flagged messages return to history.**
-  - Problem: a message flagged by the guard is loaded back into history on the next turn.
-  - Fix: mark flagged messages and skip them in `recentMessages`.
+  - Problem: no turn has resumed on Gemini or OpenRouter after a Groq step yet. The Gemini adapter adds the placeholder signature that Google documents for tool calls from another model, but Google has never been sent one from here.
+  - Fix: test with a Gemini key.
+
+## Decided
+
+- **Visitor keys don't fall back.** A visitor's rejected Groq key ends the turn with `key_rejected`. Falling back to our keys would be a way around the daily budget.
+- **Tenant keys should fall back (Phase 3).** A tenant's bad BYOK key (401/403) should move on to the shared key.
 
 ## Before Phase 3 (tenant-authored actions, approvals)
 
@@ -59,7 +40,7 @@ These items came out of the Phase 1a reviews. Each one is assigned to the phase 
 ## Can wait
 
 - **Ingest:**
-  - Failed sources are never retried.
+  - Failed sources are retried only when `pnpm bootstrap` is re-run.
   - No cap on how many sources one sweep indexes.
   - Overlapping sweeps can duplicate chunks.
   - No check that the embed count matches the chunk count.

@@ -1,7 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { createDb } from "@mujeeb/db";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { ConversationDO } from "../src/conversation-do.ts";
 import { LIMIT } from "../src/limits.ts";
 import { signSession } from "../src/token.ts";
@@ -19,6 +19,7 @@ beforeAll(async () => {
 });
 afterAll(() => db.tenant.deleteMany({ where: { slug } }));
 
+const KEY = `gsk_${"a1B2".repeat(10)}`;
 const rand = () => crypto.randomUUID();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const limitsOf = (name: string) => env.LIMITS.get(env.LIMITS.idFromName(name));
@@ -27,6 +28,10 @@ const fill = (
   bucket: string,
   { limit, windowMs }: { limit: number; windowMs: number },
 ) => Promise.all(Array.from({ length: limit }, () => limitsOf(name).take(bucket, limit, windowMs)));
+
+/** The daily budget is one object for everyone, so a test that spends it gives it back. */
+const resetShared = () =>
+  runInDurableObject(limitsOf("shared"), (_i, state) => state.storage.deleteAll());
 
 test("take allows the limit, refuses the next, and resets in the next window", async () => {
   const stub = limitsOf(`ip:${rand()}`);
@@ -109,11 +114,16 @@ test("a failed Turnstile check creates no conversation; the IP limit comes first
 });
 
 type Event = { type: string; code?: string };
-const newSession = async (demoPhone?: string, tenant = rand(), ip = rand()) => {
+const newSession = async (
+  demoPhone?: string,
+  tenant = rand(),
+  ip = rand(),
+  exp = Date.now() + 1e6,
+) => {
   const id = rand();
   const token = await signSession(env.SESSION_SECRET, {
     id,
-    exp: Date.now() + 1e6,
+    exp,
     ip,
     tenantId: tenant,
     demoPhone,
@@ -143,12 +153,15 @@ const connect = async (
   if (!socket) throw new Error("no websocket");
   socket.accept();
   const got: Event[] = [];
+  const closed: { code?: number; reason?: string } = {};
+  socket.addEventListener("close", ({ code, reason }) => Object.assign(closed, { code, reason }));
   socket.addEventListener("message", (e) => {
     const ev = JSON.parse(e.data as string);
     if (ev.type !== "history") got.push(ev);
   });
   return {
     got,
+    closed,
     socket,
     send: (text: string, groqKey?: string) =>
       socket.send(JSON.stringify({ type: "message", text, groqKey })),
@@ -167,18 +180,18 @@ const counting = () => {
   };
 };
 
-test("over the per-minute IP limit: slow_down, and the tenant budget is untouched", async () => {
-  const tenant = rand();
+test("over the per-minute IP limit: slow_down, and the shared budget is untouched", async () => {
+  await resetShared();
   const ip = rand();
   await fill(`ip:${ip}`, "turns", LIMIT.turnsPerIp);
   const t = counting();
-  const c = await connect(await newSession(undefined, tenant, ip), "chat", t.run);
+  const c = await connect(await newSession(undefined, rand(), ip), "chat", t.run);
   c.send("hi");
   await until(() => c.got.length > 0);
   expect(c.got).toEqual([{ type: "error", code: "slow_down" }]);
   expect(t.ran).toEqual([]);
-  // a refused message never reached the tenant check: its first take still succeeds at limit 1
-  expect(await limitsOf(`tenant:${tenant}`).take("turns", 1, 86_400_000)).toBe(true);
+  // a refused message never reached the shared check: its first take still succeeds at limit 1
+  expect(await limitsOf("shared").take("turns", 1, 86_400_000)).toBe(true);
 });
 
 test("over the daily IP limit: busy", async () => {
@@ -192,15 +205,71 @@ test("over the daily IP limit: busy", async () => {
   expect(t.ran).toEqual([]);
 });
 
-test("over budget: the client gets busy and the turn never runs", async () => {
-  const tenant = rand();
-  await fill(`tenant:${tenant}`, "turns", LIMIT.turnsPerTenant);
-  const t = counting();
-  const c = await connect(await newSession(undefined, tenant), "chat", t.run);
+test("over the shared budget: every tenant gets busy and no turn runs", async () => {
+  await resetShared();
+  const { limit, windowMs } = LIMIT.turnsShared;
+  await fill("shared", "turns", { limit: limit - 1, windowMs });
+  try {
+    const t = counting();
+    const a = await connect(await newSession(), "chat", t.run); // each session is a new tenant and IP
+    a.send("last one");
+    await until(() => t.ran.length > 0);
+    const b = await connect(await newSession(), "chat", t.run);
+    b.send("hi");
+    await until(() => b.got.length > 0);
+    expect(b.got).toEqual([{ type: "busy" }]);
+    expect(t.ran).toEqual(["last one"]);
+  } finally {
+    await resetShared();
+  }
+});
+
+test.each([
+  ["IP", LIMIT.turnsPerIpDay.tokens],
+  ["shared", LIMIT.turnsShared.tokens],
+])("a turn's tokens count towards the %s cap, and the next turn gets busy", async (what, cap) => {
+  await resetShared();
+  const ip = rand();
+  const from = () => newSession(undefined, rand(), what === "IP" ? ip : rand());
+  try {
+    // after the first turn one token is left, so the second still runs and passes the cap
+    for (const n of [cap - 1, 1]) {
+      const a = await connect(await from(), "chat", (async (deps) => {
+        deps.spent?.(n);
+        deps.emit({ type: "done" });
+      }) as ConversationDO["runTurn"]);
+      a.send("hi");
+      await until(() => a.got.length > 0);
+      expect(a.got).toEqual([{ type: "done" }]);
+      await sleep(100); // counted after the turn
+    }
+    const t = counting();
+    const b = await connect(await from(), "chat", t.run);
+    b.send("hi");
+    await until(() => b.got.length > 0);
+    expect(b.got).toEqual([{ type: "busy" }]);
+    expect(t.ran).toEqual([]);
+    b.send("hi", KEY); // the visitor's own key has no token cap
+    await until(() => t.ran.length > 0);
+    expect(t.ran).toEqual(["hi"]);
+  } finally {
+    await resetShared();
+  }
+});
+
+test("a token counter that can't be written doesn't fail the turn", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  const s = await newSession();
+  const c = await connect(s, "chat", (async (deps) => {
+    deps.spent?.(1n as never); // adding it to a number throws
+    deps.emit({ type: "done" });
+  }) as ConversationDO["runTurn"]);
   c.send("hi");
-  await until(() => c.got.length > 0);
-  expect(c.got).toEqual([{ type: "busy" }]);
-  expect(t.ran).toEqual([]);
+  await until(() => c.got.length > 0 && logged.mock.calls.length > 0);
+  await sleep(100);
+  expect(c.got).toEqual([{ type: "done" }]);
+  expect(logged).toHaveBeenCalled();
+  logged.mockRestore();
 });
 
 test("a third waiting message is refused with slow_down, only to its sender; the slot frees after", async () => {
@@ -255,8 +324,6 @@ test("a message on a phone socket is refused as invalid", async () => {
   expect(t.ran).toEqual([]);
 });
 
-const KEY = `gsk_${"a1B2".repeat(10)}`;
-
 test("a turn on the visitor's own key keeps the per-minute IP limit", async () => {
   const ip = rand();
   await fill(`ip:${ip}`, "turns", LIMIT.turnsPerIp);
@@ -285,21 +352,59 @@ test("keyed turns have their own daily IP limit; a key in the text is redacted",
   expect(t.ran).toHaveLength(1);
 });
 
-test("a socket that floods while its history loads is closed", async () => {
+test("a socket is closed after 20 refused frames in a minute, and then ignored", async () => {
+  const t = counting();
+  const c = await connect(await newSession(), "chat", t.run);
+  for (let i = 0; i < 10; i++) c.send(""); // invalid_message
+  for (let i = 0; i < 9; i++) c.send("hi", "gsk_short"); // key_rejected
+  await until(() => c.got.length === 19);
+  await sleep(50);
+  expect(c.closed.code).toBeUndefined();
+  c.send("");
+  c.send("after the 20th");
+  await until(() => c.closed.code !== undefined);
+  expect(c.closed.code).toBe(1008);
+  expect(c.got).toHaveLength(20);
+  expect(t.ran).toEqual([]);
+});
+
+test("the first message after the token expired closes the socket", async () => {
+  const t = counting();
+  const s = await newSession(undefined, rand(), rand(), Date.now() + 1500);
+  const c = await connect(s, "chat", t.run);
+  await sleep(1600);
+  expect(c.closed.code).toBeUndefined();
+  c.send("hi");
+  await until(() => c.closed.code !== undefined);
+  expect(c.closed).toEqual({ code: 1008, reason: "expired" });
+  expect(t.ran).toEqual([]);
+});
+
+test("an 11th socket on one conversation is 429", async () => {
+  const s = await newSession();
+  for (let i = 0; i < 10; i++) await connect(s, "chat", counting().run);
+  const res = await exports.default.fetch(
+    new Request(`https://e/conversations/${s.id}/ws?role=chat`, {
+      headers: { Upgrade: "websocket", "sec-websocket-protocol": `mujeeb, ${s.token}` },
+    }),
+  );
+  expect(res.status).toBe(429);
+});
+
+test("a socket that can't take its events while its history loads is closed", async () => {
   const s = await newSession();
   await runInDurableObject(
     env.CONVERSATION.get(env.CONVERSATION.idFromName(s.id)),
     (i: ConversationDO) => {
       i.history = () => new Promise((r) => setTimeout(r, 3000, { type: "history" }));
+      i.runTurn = async (deps) => {
+        for (let n = 0; n < 101; n++) deps.emit({ type: "log" });
+      };
     },
   );
   const c = await connect(s);
-  let closed = 0;
-  c.socket.addEventListener("close", (e) => {
-    closed = e.code;
-  });
-  for (let i = 0; i < 101; i++) c.send(""); // each is answered with invalid_message
-  await until(() => closed > 0);
-  expect(closed).toBe(1013);
+  c.send("hi");
+  await until(() => c.closed.code !== undefined);
+  expect(c.closed.code).toBe(1013);
   expect(c.got).toEqual([]);
 });

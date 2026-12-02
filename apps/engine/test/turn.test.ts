@@ -4,7 +4,7 @@ import { APICallError, simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { rimalConfig } from "../../../scripts/configs.ts";
-import { runTurn } from "../src/agent/turn.ts";
+import { recent, runTurn } from "../src/agent/turn.ts";
 import type { Deps } from "../src/deps.ts";
 import { indexSource } from "../src/knowledge/ingest.ts";
 import type { Tier } from "../src/llm/router.ts";
@@ -324,6 +324,45 @@ test.each(["guard", "small", "main"] as const)(
     logged.mockRestore();
   },
 );
+
+test("the model gets the newest messages up to 6,000 characters, and the turn reports its tokens", async () => {
+  const conv = await newConversation();
+  // newest last: only "keep" and "fits" fit beside the new message
+  for (const [i, content] of [
+    `old${"x".repeat(10)}`,
+    `big${"x".repeat(3000)}`,
+    `fits${"x".repeat(2500)}`,
+    "keep",
+  ].entries())
+    await db.message.create({
+      data: {
+        tenantId,
+        conversationId: conv.conversationId,
+        role: i % 2 ? "assistant" : "customer",
+        content,
+        createdAt: new Date(Date.now() - 60_000 + i),
+      },
+    });
+  const main = new MockLanguageModelV4({ doStream: say("Hello.") });
+  const { deps } = fakeDeps({
+    guard: guard(),
+    small: new MockLanguageModelV4({ doGenerate: route(false) }),
+    main,
+  });
+  const spent = vi.fn();
+  deps.spent = spent;
+  await runTurn(deps, conv, `new${"y".repeat(900)}`);
+  const sent = (main.doStreamCalls[0]?.prompt ?? [])
+    .filter((m) => m.role !== "system")
+    .map((m) => JSON.stringify(m.content).match(/old|big|fits|keep|new/)?.[0]);
+  expect(sent).toEqual(["fits", "keep", "new"]);
+  expect(spent.mock.calls).toEqual([[45]]); // guard, route and answer: 15 each
+});
+
+test("history never drops the newest message, however long", () => {
+  const rows = [{ content: "a" }, { content: "z".repeat(7000) }];
+  expect(recent(rows)).toEqual([rows[1]]);
+});
 
 test("a flagged message is not in the next turn's history", async () => {
   const conv = await newConversation();

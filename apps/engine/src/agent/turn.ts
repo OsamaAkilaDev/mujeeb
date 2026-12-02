@@ -13,6 +13,7 @@ import { type TurnCtx, toolsFor } from "../actions/gate.ts";
 import { mask } from "../actions/mask.ts";
 import type { Deps } from "../deps.ts";
 import { searchKnowledge } from "../knowledge/ingest.ts";
+import { LIMIT } from "../limits.ts";
 import {
   type CallOpts,
   keyRejected,
@@ -35,11 +36,25 @@ const Route = z.object({
   lang: z.enum(["en", "ar"]),
   dialect: z.enum(["msa", "gulf", "egyptian", "arabizi", "en"]),
   needsKnowledge: z.boolean(),
-  searchQuery: z.string().max(300),
+  searchQuery: z.string().max(LIMIT.searchQueryChars),
 });
 type Route = z.infer<typeof Route>;
 
 type Span = Omit<Prisma.SpanCreateManyInput, "tenantId" | "conversationId" | "traceId">;
+
+/** The newest messages (rows are oldest first) that fit LIMIT.historyChars; the newest always stays. */
+export function recent<T extends { content: string }>(rows: T[]): T[] {
+  let from = rows.length - 1;
+  let chars = rows[from]?.content.length ?? 0;
+  while (from > 0) {
+    chars += rows[from - 1]?.content.length ?? 0;
+    if (chars > LIMIT.historyChars) break;
+    from--;
+  }
+  return rows.slice(Math.max(from, 0));
+}
+
+const count = (u: LanguageModelUsage) => (u.inputTokens ?? 0) + (u.outputTokens ?? 0);
 
 /** One customer message through spec §11 steps 2–8. Never throws: failures reach the socket as `error`. */
 export async function runTurn(
@@ -57,6 +72,7 @@ export async function runTurn(
   const db = scoped(deps.db, tenantId);
   const traceId = crypto.randomUUID();
   const spans: Span[] = [];
+  let tokens = 0;
   const span = (s: Span) =>
     spans.push({
       ...s,
@@ -98,6 +114,7 @@ export async function runTurn(
       async (lm, opts) => {
         const r = await call(lm, opts);
         usage = r.usage;
+        tokens += count(r.usage);
         return r.out;
       },
       (a) =>
@@ -152,7 +169,7 @@ export async function runTurn(
     ]);
     if (!configRow) throw new Error("no published config");
     const config = parseConfig(configRow.config);
-    const messages: ModelMessage[] = rows.map((m) => ({
+    const messages: ModelMessage[] = recent(rows).map((m) => ({
       role: m.role === "customer" ? "user" : "assistant",
       content: m.content,
     }));
@@ -174,7 +191,7 @@ export async function runTurn(
         lang: hasArabic(text) ? "ar" : "en",
         dialect: hasArabic(text) ? "msa" : "en",
         needsKnowledge: true,
-        searchQuery: text,
+        searchQuery: text.slice(0, LIMIT.searchQueryChars),
       };
     });
     const playbook = config.playbooks.find((p) => p.intent === route.intent);
@@ -230,6 +247,7 @@ export async function runTurn(
       const base = done;
       const baseSteps = stepsDone;
       let dirty = false;
+      let used = 0; // by finished steps: what is known if this attempt fails
       const r = streamText({
         model: lm,
         instructions: system,
@@ -252,8 +270,10 @@ export async function runTurn(
             out += text;
             deps.emit({ type: "delta", text });
           } else if (p.type === "tool-call") dirty = true;
-          else if (p.type === "finish-step") dirty = false;
-          else if (p.type === "error") throw p.error;
+          else if (p.type === "finish-step") {
+            dirty = false;
+            used += count(p.usage);
+          } else if (p.type === "error") throw p.error;
           // the SDK hands the failure to the model and the turn goes on
           else if (p.type === "tool-error")
             span({
@@ -267,6 +287,7 @@ export async function runTurn(
             throw opts.abortSignal.reason ?? new DOMException("aborted", "AbortError");
         }
       } catch (e) {
+        tokens += used;
         if (dirty) throw new Error("stream failed mid-step", { cause: e });
         throw e;
       }
@@ -299,6 +320,7 @@ export async function runTurn(
     span({ kind: "llm", name: "turn_failed", ms: 0, data: { error: String(e).slice(0, 200) } });
     deps.emit({ type: "error", code: badKey(e) ? "key_rejected" : "try_again" });
   } finally {
+    deps.spent?.(tokens);
     // 8. Spans, off the response path.
     if (spans.length)
       deps.waitUntil(db.addSpans(spans.map((s) => ({ ...s, conversationId, traceId }))));

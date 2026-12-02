@@ -44,10 +44,15 @@ export function connect(
       on.online?.(true);
     };
     ws.onmessage = (m) => on.event(JSON.parse(String(m.data)));
-    ws.onclose = async () => {
+    ws.onclose = async (e) => {
       if (closed) return;
       on.online?.(false);
-      if (lastChance) return on.expired?.();
+      if (lastChance || (e.code === 1008 && e.reason === "expired")) return on.expired?.();
+      // closed for too many refused messages: stay away for a while, whatever the count so far
+      if (e.code === 1008) {
+        timer = setTimeout(open, 30_000);
+        return;
+      }
       if (tries >= 5 && (await serverUp())) {
         lastChance = true;
         if (!closed) open();

@@ -4,7 +4,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-27",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
+  // Invocation logs hold request headers (the socket token, the raw IP), so only our own logs are kept.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
   "dev": { "port": 8787 },
   // apps/web builds into ./public
   "assets": {
@@ -14,7 +15,8 @@
   },
   // Workers AI always runs remotely (even in `wrangler dev`); free plan: 10K neurons/day
   "ai": { "binding": "AI", "remote": true },
-  "triggers": { "crons": ["*/5 * * * *", "0 22 * * *"] },
+  // hourly, not more often: every sweep wakes Neon, and its free compute hours are limited
+  "triggers": { "crons": ["0 * * * *", "0 22 * * *"] },
   "durable_objects": {
     "bindings": [
       { "name": "CONVERSATION", "class_name": "ConversationDO" },

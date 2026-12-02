@@ -63,6 +63,16 @@ test("RetryError-wrapped 429 still moves on", async () => {
   expect(out).toBe("ok");
 });
 
+test("a request too large for one model moves on to the next", async () => {
+  const chain = [fake("l1"), fake("l2")];
+  const tooLarge = { message: "too large", url: "x", requestBodyValues: {}, statusCode: 413 };
+  const out = await withFallback(chain, async (lm) => {
+    if (lm === chain[0]?.lm) throw new APICallError(tooLarge);
+    return "ok";
+  });
+  expect(out).toBe("ok");
+});
+
 test("BYOK cooling is per key, not shared across tenants", async () => {
   const env = { GROQ_API_KEY: "" };
   const a = modelChain(env, "small", "key-A");

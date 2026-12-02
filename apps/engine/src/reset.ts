@@ -2,7 +2,6 @@ import { scoped } from "@mujeeb/db";
 import type { Deps } from "./deps.ts";
 
 // Keep in step with "triggers.crons" in wrangler.jsonc.
-export const CRON_INDEX = "*/5 * * * *";
 export const CRON_RESET = "0 22 * * *"; // 02:00 in Dubai
 
 const DAY_MS = 24 * 3600_000;

@@ -30,7 +30,7 @@ export type AttemptInfo = {
   error?: string;
 };
 
-// Model IDs verified 2026-11-29 (Groq docs, OpenRouter /models, Google docs).
+// Model IDs verified 2026-11-29 (Groq docs, OpenRouter /models) and 2026-12-02 (Google docs).
 const GROQ_SMALL = ["openai/gpt-oss-20b"];
 const GROQ_MAIN = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"];
 const GROQ_GUARD = ["meta-llama/llama-prompt-guard-2-86m"];
@@ -43,7 +43,7 @@ const GROQ_OPTS: Record<string, Pick<ChainEntry, "maxOutputTokens" | "providerOp
     providerOptions: { groq: { reasoningEffort: "low" } },
   },
 };
-const GEMINI_MODEL = "gemini-2.5-flash";
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
 const OPENROUTER_MODEL = "google/gemma-4-31b-it:free";
 
 // Non-reversible 53-bit hash (cyrb53); the raw key never lands in the cooling map.
@@ -121,11 +121,11 @@ const shouldMoveOn = (e: unknown): boolean => {
   if (e instanceof Error && (e.name === "AbortError" || e.name === "TimeoutError")) return true;
   if (!APICallError.isInstance(e)) return false;
   const s = e.statusCode;
-  if (s === 429 || s === 404 || (s !== undefined && s >= 500)) return true;
+  if (s === 429 || s === 404 || s === 413 || (s !== undefined && s >= 500)) return true;
   return /model.*(not found|does not exist)/i.test(e.message);
 };
 
-/** Tries each non-cooling entry in order. Moves on for 429/5xx/timeout/model-not-found; rethrows anything else. */
+/** Tries each non-cooling entry in order. Moves on for 429/413/5xx/timeout/model-not-found; rethrows anything else. */
 export const withFallback = async <T>(
   chain: ChainEntry[],
   call: (lm: LanguageModel, opts: CallOpts) => Promise<T>,

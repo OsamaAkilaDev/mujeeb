@@ -39,22 +39,39 @@ app.get("/health", (c) => {
   return c.json({ ok: true });
 });
 
-app.get("/v1/:tenant", async (c) => {
-  const db = createDb(c.env);
-  const tenant = await db.tenant.findUnique({
-    where: { slug: c.req.param("tenant") },
-    select: { id: true, name: true },
-  });
+async function tenantInfo(env: Env, slug: string) {
+  const db = createDb(env);
+  const tenant = await db.tenant.findUnique({ where: { slug }, select: { id: true, name: true } });
   const row = tenant && (await scoped(db, tenant.id).publishedConfig());
-  if (!tenant || !row) return c.json({ error: "unknown tenant" }, 404);
+  if (!tenant || !row) return null;
   const { persona } = parseConfig(row.config);
-  return c.json({
+  return {
     name: tenant.name,
     agentName: persona.name,
     disclosure: persona.disclosure,
-    turnstileSitekey: c.env.TURNSTILE_SITEKEY,
+    turnstileSitekey: env.TURNSTILE_SITEKEY,
     personas: await scoped(db, tenant.id).demoPersonas(),
-  });
+  };
+}
+
+// Every page view asks for this, and each query wakes Neon. Per isolate; unknown slugs are kept too.
+const infoCache = new Map<
+  string,
+  { until: number; info: Awaited<ReturnType<typeof tenantInfo>> }
+>();
+
+app.get("/v1/:tenant", async (c) => {
+  const slug = c.req.param("tenant");
+  let hit = infoCache.get(slug);
+  if (!hit || hit.until <= Date.now()) {
+    const info = await tenantInfo(c.env, slug);
+    hit = { until: Date.now() + LIMIT.tenantInfo.ttlMs, info };
+    infoCache.delete(slug); // re-added last, so the first entry is always the oldest
+    for (const old of infoCache.keys())
+      if (infoCache.size < LIMIT.tenantInfo.entries || !infoCache.delete(old)) break;
+    infoCache.set(slug, hit);
+  }
+  return hit.info ? c.json(hit.info) : c.json({ error: "unknown tenant" }, 404);
 });
 
 app.post("/v1/:tenant/conversations", async (c) => {

@@ -12,6 +12,8 @@ export type Deps = {
   chain(tier: Tier): ChainEntry[];
   /** Per-attempt LLM timeout; tests shorten it. */
   llmTimeoutMs?: number;
+  /** Told once, at the end of a turn, how many tokens its model calls used. */
+  spent?(tokens: number): void;
   /** Keeps background work (span writes) alive past the response. */
   waitUntil(p: Promise<unknown>): void;
   /** String env values only (secrets + URLs); bindings stay out. */

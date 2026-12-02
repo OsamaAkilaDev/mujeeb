@@ -43,8 +43,8 @@ export function mount(o: Options) {
     },
     /** Puts a suggested question in the composer. */
     ask: (text: string) => control.ask?.(text),
-    /** What is typed but not sent. */
-    draft: () => control.draft ?? "",
+    /** What is typed or still on its way to a socket. */
+    draft: () => control.draft?.() ?? "",
     close() {
       app.unmount();
       host.remove();

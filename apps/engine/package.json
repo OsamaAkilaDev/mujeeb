@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
+    "deploy": "pnpm --filter web build && wrangler deploy",
     "test": "vitest run",
     "typecheck": "wrangler types && tsc -p .",
     "types": "wrangler types"

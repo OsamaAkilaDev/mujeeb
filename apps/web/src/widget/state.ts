@@ -139,6 +139,9 @@ export function parts(text: string, citations: readonly Citation[]): (string | n
     });
 }
 
+/** The engine refuses longer messages (LIMIT.messageChars). */
+export const MAX_CHARS = 1000;
+
 /** Owner rule: numbers are shown as 0-9, including the ones a customer types. */
 export const digits = (s: string) =>
   s

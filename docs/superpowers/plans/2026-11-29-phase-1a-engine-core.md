@@ -97,7 +97,7 @@
 
 - Create: `apps/engine/src/knowledge/normalize.ts`, `chunk.ts`, `ingest.ts`, and `apps/engine/src/deps.ts` (`Deps` starts as `{ db, embed }`; later tasks add fields)
 - Modify: `apps/engine/src/index.ts` (add the `scheduled` handler)
-- Modify: `apps/engine/wrangler.jsonc` (`triggers.crons: ["*/5 * * * *"]`)
+- Modify: `apps/engine/wrangler.jsonc` (`triggers.crons: ["0 * * * *"]`)
 - Modify: `scripts/bootstrap.ts` (seed Rimal FAQ and policy sources as `pending`, about 12 short docs, a mix of EN and AR, with content in `scripts/knowledge/*.md`)
 - Test: `apps/engine/test/knowledge.test.ts`
 
@@ -109,7 +109,7 @@
   - `chunk(markdown: string): string[]`. It splits at headings, packs to about 500 tokens (counted as `words × 1.3`), and overlaps by one sentence.
   - `indexSource(deps, tenantId, source): Promise<number>`. It deletes the old chunks, then normalizes, chunks, embeds (bge-m3, in batches of 20) and inserts. It sets `contentHash` and `status: "ready"`, and returns the chunk count.
   - `searchKnowledge(deps, tenantId, query, lang)`. It normalizes the query, embeds it, and calls `scoped.searchChunks(…, k=4)`.
-- **Ruling (author):** this uses a Cron sweep of `pending` sources instead of a Queue. Ingest is rare, a sweep needs no extra binding, and locally it is triggered with `curl "http://localhost:8787/cdn-cgi/handler/scheduled"`. The cost if wrong: indexing is delayed by up to 5 min. Switch to a Queue if uploads need to be instant (Phase 3 dashboard).
+- **Ruling (author):** this uses a Cron sweep of `pending` sources instead of a Queue. Ingest is rare, a sweep needs no extra binding, and locally it is triggered with `curl "http://localhost:8787/cdn-cgi/handler/scheduled"`. The cost if wrong: indexing is delayed by up to an hour (it was 5 min; hourly lets Neon sleep). Switch to a Queue if uploads need to be instant (Phase 3 dashboard).
 - **Normalized text is stored in `content`,** so FTS and the query match. Citation snippets will show unvocalized Arabic, which is acceptable.
 
 - [ ] **Step 1: Write the failing tests.**
