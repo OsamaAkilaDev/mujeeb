@@ -6,17 +6,25 @@ import { type Deps, depsFromEnv } from "./deps.ts";
 import { LIMIT, take } from "./limits.ts";
 import { modelChain } from "./llm/router.ts";
 import { Session } from "./token.ts";
-import { redact, withTimeout } from "./util.ts";
+import { GROQ_KEYS, redact, withTimeout } from "./util.ts";
 
 const Inbound = z.object({
   type: z.literal("message"),
-  text: z.string().min(1).max(4000),
+  text: z
+    .string()
+    .min(1)
+    .max(4000)
+    // a key pasted into the chat box must not be saved or reach a model
+    .transform((t) => t.replace(GROQ_KEYS, "[groq_key]")),
   groqKey: z.unknown().optional(), // checked on its own, so a malformed key gets its own answer
 });
 const GroqKey = z
   .string()
   .regex(/^gsk_[A-Za-z0-9]{20,100}$/)
   .optional();
+
+/** Events a socket may have waiting for its history; only a flood gets this far. */
+const MAX_QUEUE = 100;
 
 type Event = { type: string; [k: string]: unknown };
 type ErrorCode = "try_again" | "slow_down" | "key_rejected" | "invalid_message";
@@ -169,13 +177,16 @@ export class ConversationDO extends DurableObject<Env> {
     this.turn = this.turn
       .then(async () => {
         const slow = error("slow_down");
-        const all = [
-          [`ip:${ip}`, "turns", LIMIT.turnsPerIp, slow],
-          [`ip:${ip}`, "turns-day", LIMIT.turnsPerIpDay, { type: "busy" }],
-          [`tenant:${tenantId}`, "turns", LIMIT.turnsPerTenant, { type: "busy" }],
-        ] as const;
-        // the daily limits protect our keys, so a turn on the visitor's own key skips them
-        const rules = groqKey ? all.slice(0, 1) : all;
+        const busy = { type: "busy" };
+        // The shared daily limits protect our keys. A turn on the visitor's own key has its own,
+        // because it can still write to the database.
+        const daily = groqKey
+          ? ([[`ip:${ip}`, "keyed-day", LIMIT.keyedTurnsPerIpDay, busy]] as const)
+          : ([
+              [`ip:${ip}`, "turns-day", LIMIT.turnsPerIpDay, busy],
+              [`tenant:${tenantId}`, "turns", LIMIT.turnsPerTenant, busy],
+            ] as const);
+        const rules = [[`ip:${ip}`, "turns", LIMIT.turnsPerIp, slow], ...daily] as const;
         // windows already known to be full are refused before any take, without a round trip
         const now = Date.now();
         for (const [name, bucket, , refusal] of rules)
@@ -211,12 +222,21 @@ export class ConversationDO extends DurableObject<Env> {
     } catch {} // already closed
   }
 
+  async webSocketError(ws: WebSocket) {
+    this.joining.delete(ws);
+  }
+
   /** Everything a socket receives goes through here, so nothing can overtake its history. */
   private send(ws: WebSocket, event: Event) {
     const queue = this.joining.get(ws)?.queue;
     if (queue) {
       // deltas are never replayed: the finished message carries the whole text
-      if (event.type !== "delta") queue.push(event);
+      if (event.type === "delta") return;
+      if (queue.length < MAX_QUEUE) return void queue.push(event);
+      this.joining.delete(ws);
+      try {
+        ws.close(1013, "too many events");
+      } catch {} // already closed
       return;
     }
     try {

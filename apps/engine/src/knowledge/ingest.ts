@@ -13,7 +13,9 @@ export async function indexSource(deps: Deps, tenantId: string, source: SourceRo
   const hash = await sha256(raw);
   if (source.status === "ready" && source.contentHash === hash) return 0;
 
-  const pieces = chunk(normalizeArabic(raw));
+  // search runs on the normalized text; the original is what people and the model read
+  const originals = chunk(raw);
+  const pieces = originals.map(normalizeArabic);
   const vectors: number[][] = [];
   for (let i = 0; i < pieces.length; i += 20) {
     vectors.push(...(await deps.embed(pieces.slice(i, i + 20))));
@@ -27,8 +29,8 @@ export async function indexSource(deps: Deps, tenantId: string, source: SourceRo
         const id = crypto.randomUUID();
         const lang = hasArabic(content) ? "ar" : "en";
         await tx.$executeRaw`
-          INSERT INTO "Chunk" (id, "tenantId", "sourceId", content, lang, embedding)
-          VALUES (${id}, ${tenantId}, ${source.id}, ${content}, ${lang}, ${JSON.stringify(vectors[i])}::vector)`;
+          INSERT INTO "Chunk" (id, "tenantId", "sourceId", content, display, lang, embedding)
+          VALUES (${id}, ${tenantId}, ${source.id}, ${content}, ${originals[i]}, ${lang}, ${JSON.stringify(vectors[i])}::vector)`;
       }
       await tx.source.update({
         where: { id: source.id },

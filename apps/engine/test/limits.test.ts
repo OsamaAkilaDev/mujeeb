@@ -147,7 +147,12 @@ const connect = async (
     const ev = JSON.parse(e.data as string);
     if (ev.type !== "history") got.push(ev);
   });
-  return { got, send: (text: string) => socket.send(JSON.stringify({ type: "message", text })) };
+  return {
+    got,
+    socket,
+    send: (text: string, groqKey?: string) =>
+      socket.send(JSON.stringify({ type: "message", text, groqKey })),
+  };
 };
 const until = async (f: () => boolean) => {
   for (let i = 0; i < 100 && !f(); i++) await sleep(20);
@@ -229,4 +234,53 @@ test("a message on a phone socket is refused as invalid", async () => {
   await until(() => phone.got.length > 0);
   expect(phone.got).toEqual([{ type: "error", code: "invalid_message" }]);
   expect(t.ran).toEqual([]);
+});
+
+const KEY = `gsk_${"a1B2".repeat(10)}`;
+
+test("a turn on the visitor's own key keeps the per-minute IP limit", async () => {
+  const ip = rand();
+  await fill(`ip:${ip}`, "turns", LIMIT.turnsPerIp);
+  const t = counting();
+  const c = await connect(await newSession(undefined, rand(), ip), "chat", t.run);
+  c.send("hi", KEY);
+  await until(() => c.got.length > 0);
+  expect(c.got).toEqual([{ type: "error", code: "slow_down" }]);
+  expect(t.ran).toEqual([]);
+});
+
+test("keyed turns have their own daily IP limit; a key in the text is redacted", async () => {
+  const ip = rand();
+  const { limit, windowMs } = LIMIT.keyedTurnsPerIpDay;
+  await fill(`ip:${ip}`, "keyed-day", { limit: limit - 1, windowMs });
+  // filling the shared-key day proves the keyed turn doesn't use it
+  await fill(`ip:${ip}`, "turns-day", LIMIT.turnsPerIpDay);
+  const t = counting();
+  const c = await connect(await newSession(undefined, rand(), ip), "chat", t.run);
+  c.send(`use ${KEY} please`, KEY);
+  await until(() => t.ran.length > 0);
+  expect(t.ran).toEqual(["use [groq_key] please"]);
+  c.send("again", KEY);
+  await until(() => c.got.length > 0);
+  expect(c.got).toEqual([{ type: "busy" }]);
+  expect(t.ran).toHaveLength(1);
+});
+
+test("a socket that floods while its history loads is closed", async () => {
+  const s = await newSession();
+  await runInDurableObject(
+    env.CONVERSATION.get(env.CONVERSATION.idFromName(s.id)),
+    (i: ConversationDO) => {
+      i.history = () => new Promise((r) => setTimeout(r, 3000, { type: "history" }));
+    },
+  );
+  const c = await connect(s);
+  let closed = 0;
+  c.socket.addEventListener("close", (e) => {
+    closed = e.code;
+  });
+  for (let i = 0; i < 101; i++) c.send(""); // each is answered with invalid_message
+  await until(() => closed > 0);
+  expect(closed).toBe(1013);
+  expect(c.got).toEqual([]);
 });

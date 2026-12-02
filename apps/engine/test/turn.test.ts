@@ -380,3 +380,14 @@ test("a failed retrieval still gets an answer, and leaves a span", async () => {
   });
   expect(spans.map((s) => s.data)).toEqual([{ error: "Error: embed down" }]);
 });
+
+test("a 401 on the shared key is try_again, never key_rejected", async () => {
+  const conv = await newConversation();
+  const rejected = async () => {
+    throw new APICallError({ message: "no", url: "x", requestBodyValues: {}, statusCode: 401 });
+  };
+  const lm = () => new MockLanguageModelV4({ doGenerate: rejected, doStream: rejected });
+  const { deps, events } = fakeDeps({ guard: lm(), small: lm(), main: lm() });
+  await runTurn(deps, conv, "hi");
+  expect(events.filter((e) => e.type === "error")).toEqual([{ type: "error", code: "try_again" }]);
+});

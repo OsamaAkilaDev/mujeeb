@@ -144,6 +144,8 @@ model Chunk {
   sourceId  String
   source    Source                       @relation(fields: [sourceId, tenantId], references: [id, tenantId], onDelete: Cascade)
   content   String
+  // original spelling, shown to people and the model; `content` is the normalized text that search uses
+  display   String?
   lang      String
   embedding Unsupported("vector(1024)")?
   // generated columns + search indexes are created in the init migration's custom SQL;

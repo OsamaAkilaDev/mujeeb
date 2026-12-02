@@ -187,7 +187,7 @@ export function scoped(db: PrismaClient, tenantId: string) {
           ORDER BY rank DESC
           LIMIT ${pool}
         )
-        SELECT c.id, c."sourceId", s.title, c.content,
+        SELECT c.id, c."sourceId", s.title, COALESCE(c.display, c.content) AS content,
           (COALESCE(1.0 / (${RRF_K} + v.r), 0) + COALESCE(1.0 / (${RRF_K} + f.r), 0))::float8 AS score
         FROM v
         FULL JOIN f ON v.id = f.id
