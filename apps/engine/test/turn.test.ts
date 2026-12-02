@@ -252,11 +252,13 @@ test("a stream that stalls mid-answer times out and ends the turn with an error"
       }),
     }),
   });
+  // after text was already streamed, the turn must fail rather than move on to another model
+  const backup = new MockLanguageModelV4({ doStream: say("second opinion") });
   const { deps, events } = fakeDeps(
     {
       guard: guard(),
       small: new MockLanguageModelV4({ doGenerate: route(false) }),
-      main: stalled,
+      main: [stalled, backup],
     },
     undefined,
     100,
@@ -267,4 +269,5 @@ test("a stream that stalls mid-answer times out and ends the turn with an error"
   // the partial text streamed, but nothing was persisted as an answer
   expect(events.map((e) => e.type)).toEqual(["message", "delta", "error"]);
   expect(await db.message.count({ where: { conversationId: conv.conversationId } })).toBe(1);
+  expect(backup.doStreamCalls).toHaveLength(0);
 });

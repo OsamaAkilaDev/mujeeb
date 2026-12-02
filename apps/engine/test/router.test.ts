@@ -88,3 +88,25 @@ test("each entry's output cap reaches the call opts", async () => {
     }),
   ]);
 });
+
+test("a timed-out model is cooled like a 429", async () => {
+  const chain = [fake("t1"), fake("t2")];
+  const calls: unknown[] = [];
+  const run = () =>
+    withFallback(
+      chain,
+      async (lm, o) => {
+        calls.push(lm);
+        if (lm === chain[0]?.lm)
+          return new Promise<string>((_, no) =>
+            o.abortSignal.addEventListener("abort", () => no(o.abortSignal.reason)),
+          );
+        return "ok";
+      },
+      undefined,
+      20,
+    );
+  expect(await run()).toBe("ok");
+  expect(await run()).toBe("ok");
+  expect(calls.filter((c) => c === chain[0]?.lm)).toHaveLength(1); // the second run skipped it
+});

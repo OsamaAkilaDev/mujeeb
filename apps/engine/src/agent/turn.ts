@@ -13,7 +13,7 @@ import { type TurnCtx, toolsFor } from "../actions/gate.ts";
 import { mask } from "../actions/mask.ts";
 import type { Deps } from "../deps.ts";
 import { searchKnowledge } from "../knowledge/ingest.ts";
-import { type CallOpts, type Tier, withFallback } from "../llm/router.ts";
+import { type CallOpts, TIER_TIMEOUT_MS, type Tier, withFallback } from "../llm/router.ts";
 import { hasArabic } from "../util.ts";
 import { parseConfig } from "./config.ts";
 import { citations, systemPrompt } from "./prompt.ts";
@@ -96,7 +96,7 @@ export async function runTurn(
           tokensOut: a.ok ? usage?.outputTokens : undefined,
           data: a.ok ? undefined : { error: a.error?.slice(0, 200) },
         }),
-      deps.llmTimeoutMs,
+      deps.llmTimeoutMs ?? TIER_TIMEOUT_MS[tier],
     );
   };
 

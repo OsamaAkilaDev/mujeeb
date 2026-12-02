@@ -99,7 +99,8 @@ export const modelChain = (env: RouterEnv, tier: Tier, byokGroqKey?: string): Ch
 const cooling = new Map<string, number>();
 export const resetCooling = () => cooling.clear();
 
-export const LLM_TIMEOUT_MS = 45_000;
+/** Per-attempt timeout: a stalled provider costs this at each stage, so the quick tiers get less. */
+export const TIER_TIMEOUT_MS: Record<Tier, number> = { guard: 10_000, small: 10_000, main: 45_000 };
 const DEFAULT_COOLDOWN_MS = 60_000;
 
 const retryAfterMs = (e: APICallError) => {
@@ -122,7 +123,7 @@ export const withFallback = async <T>(
   chain: ChainEntry[],
   call: (lm: LanguageModel, opts: CallOpts) => Promise<T>,
   onAttempt?: (info: AttemptInfo) => void,
-  timeoutMs = LLM_TIMEOUT_MS,
+  timeoutMs = TIER_TIMEOUT_MS.main,
 ): Promise<T> => {
   let last: unknown = new Error("no LLM provider available");
   for (const { provider, model, lm, coolId, maxOutputTokens, providerOptions } of chain) {
@@ -145,6 +146,8 @@ export const withFallback = async <T>(
       if (!shouldMoveOn(e)) throw raw;
       if (APICallError.isInstance(e) && e.statusCode === 429)
         cooling.set(key, Date.now() + retryAfterMs(e));
+      else if (e instanceof Error && e.name === "TimeoutError")
+        cooling.set(key, Date.now() + DEFAULT_COOLDOWN_MS);
       last = e;
     }
   }

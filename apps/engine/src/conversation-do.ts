@@ -98,14 +98,19 @@ export class ConversationDO extends DurableObject<Env> {
           [`ip:${ip}`, "turns-day", LIMIT.turnsPerIpDay, { type: "busy" }],
           [`tenant:${tenantId}`, "turns", LIMIT.turnsPerTenant, { type: "busy" }],
         ] as const;
+        // windows already known to be full are refused before any take, without a round trip
+        const now = Date.now();
+        for (const [name, bucket, , refusal] of rules)
+          if ((this.full.get(`${name}/${bucket}`) ?? 0) > now) return refuse(ws, refusal);
         for (const [name, bucket, rule, refusal] of rules) {
-          const key = `${name}/${bucket}`;
-          // a window already known to be full is refused here, without a round trip
-          if ((this.full.get(key) ?? 0) > Date.now()) return refuse(ws, refusal);
+          const at = Date.now(); // read before the call: a window must not be remembered past its end
           const r = await take(this.env, name, bucket, rule);
           if (r === "error") return refuse(ws, slow);
           if (r === "over") {
-            this.full.set(key, (Math.floor(Date.now() / rule.windowMs) + 1) * rule.windowMs);
+            this.full.set(
+              `${name}/${bucket}`,
+              (Math.floor(at / rule.windowMs) + 1) * rule.windowMs,
+            );
             return refuse(ws, refusal);
           }
         }
