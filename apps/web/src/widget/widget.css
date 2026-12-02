@@ -61,9 +61,6 @@ svg {
   outline: 2px solid var(--text);
   outline-offset: 2px;
 }
-.log:focus-visible {
-  outline-offset: -4px;
-}
 .sr {
   position: absolute;
   width: 1px;
@@ -155,6 +152,9 @@ header :focus-visible {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.log:focus-visible {
+  outline-offset: -4px;
 }
 .msg {
   max-width: 85%;
