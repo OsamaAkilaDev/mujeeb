@@ -9,7 +9,6 @@ import { indexSource } from "./knowledge/ingest.ts";
 import { LIMIT, take } from "./limits.ts";
 import { CRON_RESET, resetDemo } from "./reset.ts";
 import { hmac, SESSION_TTL_MS, signSession, verifySession } from "./token.ts";
-import { verifyTurnstile } from "./turnstile.ts";
 import { ipKey } from "./util.ts";
 
 export { ConversationDO } from "./conversation-do.ts";
@@ -28,7 +27,6 @@ const CreateConversation = z.object({
   channel: z.literal("web"),
   configVersionId: z.string().min(1).max(64).optional(),
   personaId: z.string().min(1).max(64).optional(),
-  turnstileToken: z.string().min(1).max(2048),
 });
 
 const app = new Hono<{ Bindings: Env }>();
@@ -49,7 +47,6 @@ async function tenantInfo(env: Env, slug: string) {
     name: tenant.name,
     agentName: persona.name,
     disclosure: persona.disclosure,
-    turnstileSitekey: env.TURNSTILE_SITEKEY,
     personas: await scoped(db, tenant.id).demoPersonas(),
   };
 }
@@ -77,16 +74,11 @@ app.get("/v1/:tenant", async (c) => {
 app.post("/v1/:tenant/conversations", async (c) => {
   const body = CreateConversation.safeParse(await c.req.json().catch(() => null));
   if (!body.success) return c.json({ error: "invalid body" }, 400);
-  const { channel, configVersionId, personaId, turnstileToken } = body.data;
-  const rawIp = c.req.header("cf-connecting-ip");
-  const ip = await hmac(c.env.SESSION_SECRET, ipKey(rawIp));
-  // Even a valid admin key doesn't skip these two checks.
+  const { channel, configVersionId, personaId } = body.data;
+  const ip = await hmac(c.env.SESSION_SECRET, ipKey(c.req.header("cf-connecting-ip")));
+  // Even a valid admin key doesn't skip this check.
   if ((await take(c.env, `ip:${ip}`, "conversations", LIMIT.conversationsPerIp)) !== "ok")
     return c.json({ error: "too many requests" }, 429);
-  if (
-    !(await verifyTurnstile(c.env.TURNSTILE_SECRET, turnstileToken, rawIp, (u, i) => fetch(u, i)))
-  )
-    return c.json({ error: "verification failed" }, 403);
   const db = createDb(c.env);
   const tenant = await db.tenant.findUnique({
     where: { slug: c.req.param("tenant") },

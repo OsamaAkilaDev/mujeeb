@@ -21,9 +21,6 @@ export function mount(o: Options) {
   }
   const host = document.createElement("div");
   if (o.target) host.style.height = "100%";
-  const box = document.createElement("div");
-  box.slot = "turnstile"; // stays in light DOM: Turnstile inside a shadow root is unverified
-  host.append(box);
   const shadow = host.attachShadow({ mode: "open" });
   const style = document.createElement("style");
   style.textContent = css;
@@ -35,7 +32,7 @@ export function mount(o: Options) {
   (o.target ?? document.body).append(host);
   const control: Control = {};
   const app = createRoot(root);
-  app.render(<Widget o={o} control={control} box={box} />);
+  app.render(<Widget o={o} control={control} />);
   return {
     /** A visitor's own Groq key: kept in this object only, sent with each message, never stored. */
     setKey(key: string | undefined) {

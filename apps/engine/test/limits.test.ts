@@ -5,12 +5,8 @@ import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { ConversationDO } from "../src/conversation-do.ts";
 import { LIMIT } from "../src/limits.ts";
 import { signSession } from "../src/token.ts";
-import { verifyTurnstile } from "../src/turnstile.ts";
 import { ipKey } from "../src/util.ts";
-import { siteverify } from "./turnstile-stub.ts";
 
-const PASS = "1x0000000000000000000000000000000AA";
-const FAIL = "2x0000000000000000000000000000000AA";
 const db = createDb(env);
 const slug = `t-${crypto.randomUUID().slice(0, 8)}`;
 let tenantId = "";
@@ -62,15 +58,6 @@ test("the alarm keeps a counter in use, drops the idle one and then all storage"
   expect(await stub.take("live", 5, 60_000)).toBe(true); // the live instance recreates its table
 });
 
-test("verifyTurnstile fails closed on a network error", async () => {
-  expect(await verifyTurnstile(PASS, "t", undefined, siteverify as typeof fetch)).toBe(true);
-  expect(await verifyTurnstile(FAIL, "t", undefined, siteverify as typeof fetch)).toBe(false);
-  const down = (async () => {
-    throw new Error("down");
-  }) as typeof fetch;
-  expect(await verifyTurnstile(PASS, "t", undefined, down)).toBe(false);
-});
-
 test("ipKey: compressed IPv6 to its /64, IPv4-mapped to the IPv4, IPv4 as is", () => {
   expect(ipKey("2001:DB8::1")).toBe("2001:db8:0:0");
   expect(ipKey("2001:0db8:0:0:5:6:7:8")).toBe("2001:db8:0:0");
@@ -79,38 +66,19 @@ test("ipKey: compressed IPv6 to its /64, IPv4-mapped to the IPv4, IPv4 as is", (
   expect(ipKey("1.2.3.4")).toBe("1.2.3.4");
 });
 
-test("a failed Turnstile check creates no conversation; the IP limit comes first", async () => {
-  const create = (ip: string) =>
+test("the 11th conversation in an hour from one IP is refused and not created", async () => {
+  const ip = `9.9.9.${Math.floor(Math.random() * 200)}`;
+  const create = () =>
     exports.default.fetch(
       new Request(`https://e/v1/${slug}/conversations`, {
         method: "POST",
         headers: { "content-type": "application/json", "cf-connecting-ip": ip },
-        body: JSON.stringify({ channel: "web", turnstileToken: "tok" }),
-      }),
-    );
-  const count = () => db.conversation.count({ where: { tenantId } });
-  const ip = `9.9.9.${Math.floor(Math.random() * 200)}`;
-  try {
-    env.TURNSTILE_SECRET = FAIL;
-    expect((await create(ip)).status).toBe(403);
-    expect(await count()).toBe(0);
-    env.TURNSTILE_SECRET = PASS;
-    expect((await create(ip)).status).toBe(201);
-    expect(await count()).toBe(1);
-    const noToken = await exports.default.fetch(
-      new Request(`https://e/v1/${slug}/conversations`, {
-        method: "POST",
         body: JSON.stringify({ channel: "web" }),
       }),
     );
-    expect(noToken.status).toBe(400);
-    // 10 per hour: 2 used above, 8 more pass, then 429 even though Turnstile would also fail
-    for (let i = 0; i < 8; i++) expect((await create(ip)).status).toBe(201);
-    env.TURNSTILE_SECRET = FAIL;
-    expect((await create(ip)).status).toBe(429);
-  } finally {
-    env.TURNSTILE_SECRET = PASS;
-  }
+  for (let i = 0; i < 10; i++) expect((await create()).status).toBe(201);
+  expect((await create()).status).toBe(429);
+  expect(await db.conversation.count({ where: { tenantId } })).toBe(10);
 });
 
 type Event = { type: string; code?: string };

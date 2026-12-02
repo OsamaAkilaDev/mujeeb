@@ -4,6 +4,8 @@
 
 **Goal:** Anyone can open a public URL, pick a demo customer, and chat with Rimal's agent in English or Arabic, without being able to verify as someone else's customer or drain the free LLM quota.
 
+**Changed on 2026-12-02:** Turnstile was removed (owner's decision). Ignore every Turnstile step below; the per-IP and shared limits stay.
+
 **Architecture:** The engine Worker also serves the web app as static assets, so there is one origin, no CORS and still two Workers. Conversation creation is gated by Turnstile and a per-IP limit. Each turn is gated inside the conversation's Durable Object by a queue cap, a per-IP limit and one daily budget shared by all tenants. Counters live in a second Durable Object class, `LimitsDO`. The chat widget is its own bundle mounted in Shadow DOM, and the demo page hosts it beside a simulated phone.
 
 **Tech Stack:**

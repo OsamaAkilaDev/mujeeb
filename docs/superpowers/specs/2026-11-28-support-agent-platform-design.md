@@ -43,7 +43,6 @@ Product shape: **engine + dashboard**. A company signs into the dashboard and co
 | Queues                   | 10K operations/day (~3.3K messages), 24 h retention                                                                           |
 | Cron Triggers            | 5 per account                                                                                                                 |
 | Workers AI               | 10K neurons/day; bge-m3 = 1075 neurons per M tokens (~9.3M tokens/day)                                                        |
-| Turnstile                | Free, unlimited challenges                                                                                                    |
 | Static assets            | Free, unlimited                                                                                                               |
 | Neon Postgres            | 1 GB/project, 100 CU-hours/month, scale-to-zero, never paused, pgvector included, Postgres 18                                 |
 | Backblaze B2             | 10 GB free, S3-compatible (SigV4), free egress via Cloudflare; public buckets need payment history → **bucket stays private** |
@@ -71,7 +70,7 @@ Free limits are hard caps (calls fail until 00:00 UTC). The engine must treat th
 - **LLM:** AI SDK (`ai`), providers `@ai-sdk/groq`, `@ai-sdk/google`, `@openrouter/ai-sdk-provider`, Workers AI via `createAI` from `agents`, Ollama via `@ai-sdk/openai-compatible` (local/evals).
 - **Embeddings:** `@cf/baai/bge-m3` (1024 dims).
 - **Injection classifier:** Groq `llama-prompt-guard-2-86m`.
-- **Bot protection:** Turnstile.
+- **Bot protection:** per-IP and shared daily limits. Turnstile was dropped on 2026-12-02 (owner's decision).
 - **Validation / shared types:** Zod.
 - **Monorepo:** pnpm workspaces.
 
@@ -172,7 +171,7 @@ idempotent: bool, enabled
 Runs inside the conversation's Durable Object; each turn ≤ 50 subrequests, so the agent loop is capped at **6 steps** and DB reads are batched.
 
 1. **Inbound** via channel adapter → normalize to `{customer identity, text, attachments}`.
-2. **Guard:** Turnstile token (web, first message), per-IP and per-tenant rate limits (counters in the DO), prompt-guard classifier on the message; flagged → safe reply + log.
+2. **Guard:** per-IP and per-tenant rate limits (counters in the DO), prompt-guard classifier on the message; flagged → safe reply + log.
 3. **Context:** load published config, customer, last N messages, verification state.
 4. **Route:** small model classifies intent / language / dialect / needs-tools in one structured call; picks the model tier.
 5. **Agent loop** (AI SDK, streaming): system prompt (persona, rules, playbook, disclosure, language instruction) + retrieval results + action tools.
@@ -220,7 +219,7 @@ All UI fully bilingual (EN/AR) with RTL via logical CSS properties, light/dark m
 
 ## 17. Safeguards summary
 
-OTP before account actions (demo: OTP delivered to an on-screen "demo phone" panel, no SMS) · per-action read/write permissions · approval thresholds · prompt-guard classifier + tool outputs treated as data + system prompt rules · PII masking (phones, emails, Emirates ID pattern, card numbers) in logs, traces, and audit · audit log of every action call · AI disclosure at conversation start · Turnstile + rate limits + per-tenant daily LLM budget.
+OTP before account actions (demo: OTP delivered to an on-screen "demo phone" panel, no SMS) · per-action read/write permissions · approval thresholds · prompt-guard classifier + tool outputs treated as data + system prompt rules · PII masking (phones, emails, Emirates ID pattern, card numbers) in logs, traces, and audit · audit log of every action call · AI disclosure at conversation start · rate limits + per-tenant daily LLM budget.
 
 ## 18. Channels
 

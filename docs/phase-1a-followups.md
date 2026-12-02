@@ -2,14 +2,9 @@
 
 These items came out of the Phase 1a reviews. Each one is assigned to the phase that has to deal with it.
 
-## Before the 1b deploy
-
-- **Resumed turns on other providers.**
-  - Problem: no turn has resumed on Gemini or OpenRouter after a Groq step yet. The Gemini adapter adds the placeholder signature that Google documents for tool calls from another model, but Google has never been sent one from here.
-  - Fix: test with a Gemini key.
-
 ## Decided
 
+- **No Turnstile.** Per-IP and shared daily limits are the only bot protection, so a bot using several addresses can use up the day's 80 shared turns. Add Turnstile if that happens.
 - **Visitor keys don't fall back.** A visitor's rejected Groq key ends the turn with `key_rejected`. Falling back to our keys would be a way around the daily budget.
 - **Tenant keys should fall back (Phase 3).** A tenant's bad BYOK key (401/403) should move on to the shared key.
 

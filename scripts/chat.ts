@@ -32,11 +32,9 @@ if (personaName) {
 const res = await fetch(`${base}/v1/${tenant}/conversations`, {
   method: "POST",
   headers: { "content-type": "application/json" },
-  // the local always-pass Turnstile secret accepts any token
   body: JSON.stringify({
     channel: "web",
     personaId: persona?.id,
-    turnstileToken: "XXXX.DUMMY.TOKEN.XXXX",
   }),
 });
 if (res.status !== 201) {

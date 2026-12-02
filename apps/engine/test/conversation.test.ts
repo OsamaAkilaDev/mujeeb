@@ -69,7 +69,7 @@ const create = (body: unknown, headers: Record<string, string> = {}, tenant = sl
         "cf-connecting-ip": `10.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`,
         ...headers,
       },
-      body: JSON.stringify({ turnstileToken: "t", ...(body as object) }),
+      body: JSON.stringify(body),
     }),
   );
 

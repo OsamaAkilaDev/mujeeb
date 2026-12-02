@@ -50,16 +50,6 @@ if (!prod) {
     appendFileSync(".env", `\n${key}=${env[key]}\n`);
     console.log(`  Generated ${key} in .env`);
   }
-  // Cloudflare's documented always-pass Turnstile pair; only when missing, only for local.
-  for (const [key, value] of Object.entries({
-    TURNSTILE_SITEKEY: "1x00000000000000000000AA",
-    TURNSTILE_SECRET: "1x0000000000000000000000000000000AA",
-  })) {
-    if (env[key]) continue;
-    env[key] = value;
-    appendFileSync(".env", `\n${key}=${value}\n`);
-    console.log(`  Wrote the Turnstile test ${key} to .env`);
-  }
 
   step("Writing .dev.vars for each Worker");
   const devVars = (keys: string[]) => `${keys.map((k) => `${k}=${env[k] ?? ""}`).join("\n")}\n`;
@@ -74,8 +64,6 @@ if (!prod) {
       "TELCO_API_KEY",
       "SESSION_SECRET",
       "ADMIN_KEY",
-      "TURNSTILE_SECRET",
-      "TURNSTILE_SITEKEY",
     ]),
   );
   writeFileSync("apps/mock-telco/.dev.vars", devVars(["TELCO_API_KEY"]));

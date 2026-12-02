@@ -18,7 +18,6 @@ import {
   reduce,
 } from "./state.ts";
 import { type Lang, strings } from "./strings.ts";
-import { turnstileToken } from "./turnstile.ts";
 
 export type Options = {
   tenant: string;
@@ -40,7 +39,6 @@ export type Control = { key?: string; draft?(): string; ask?(text: string): void
 type Info = {
   agentName: Record<Lang, string>;
   disclosure: Record<Lang, string>;
-  turnstileSitekey: string;
 };
 
 /** Dates and spaced phones are isolated, or RTL text would reorder "2026-11". */
@@ -97,8 +95,7 @@ const Bubble = memo(function Bubble({ m, lang }: { m: Message; lang: Lang }) {
   );
 });
 
-/** `box` is the light-DOM element Turnstile renders into, slotted above the composer. */
-export function Widget({ o, control, box }: { o: Options; control: Control; box: HTMLElement }) {
+export function Widget({ o, control }: { o: Options; control: Control }) {
   const { tenant, lang, personaId } = o;
   const t = strings[lang];
   const storeKey = `mujeeb:${tenant}:${personaId ?? ""}`;
@@ -108,7 +105,7 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
   const [link, setLink] = useState<"none" | "connecting" | "ready" | "lost">("none");
   const [shown, setShown] = useState(!!o.target);
   const [text, setText] = useState(o.draft ?? "");
-  const [starting, setStarting] = useState<false | "quiet" | "check">(false);
+  const [starting, setStarting] = useState(false);
   const socket = useRef<ReturnType<typeof connect>>(undefined);
   const gone = useRef(false);
   // the first message is on screen but not on a socket yet, so closing the widget would lose it
@@ -239,18 +236,15 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
     }
     const nonce = crypto.randomUUID();
     unposted.current = true;
-    setStarting("quiet");
+    setStarting(true);
     setText(rest);
     dispatch({ type: "sent", text, nonce });
+    if (!info) loadInfo().catch(() => {});
     try {
-      const { turnstileSitekey } = info ?? (await loadInfo());
-      if (gone.current) return;
-      const token = await turnstileToken(box, turnstileSitekey, lang, () => setStarting("check"));
-      if (gone.current) return;
       const r = await fetch(`/v1/${tenant}/conversations`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ channel: "web", personaId, turnstileToken: token }),
+        body: JSON.stringify({ channel: "web", personaId }),
       });
       if (r.status === 429) return dispatch({ type: "error", code: "too_many_chats", nonce });
       if (!r.ok) throw new Error(String(r.status));
@@ -289,18 +283,15 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
       </button>
     );
 
-  const notice =
-    starting === "check"
-      ? t.check
-      : s.busy
-        ? t.busy
-        : s.error
-          ? t.errors[s.error]
-          : link === "lost"
-            ? t.offline
-            : link === "connecting" && !s.pending
-              ? t.connecting
-              : "";
+  const notice = s.busy
+    ? t.busy
+    : s.error
+      ? t.errors[s.error]
+      : link === "lost"
+        ? t.offline
+        : link === "connecting" && !s.pending
+          ? t.connecting
+          : "";
   return (
     <section
       className={o.target ? "chat" : "chat float"}
@@ -355,7 +346,7 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
             </p>
           </li>
         )}
-        {(s.thinking || s.pending) && !s.draft && starting !== "check" && s.status === "bot" && (
+        {(s.thinking || s.pending) && !s.draft && s.status === "bot" && (
           <li className="typing">
             <i />
             <i />
@@ -372,7 +363,6 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
         {s.news && <p key={s.news.id}>{s.news.text.replace(/\[c\d+\]/g, "")}</p>}
       </div>
       <footer hidden={!!o.replay}>
-        <slot name="turnstile" />
         <p className="notice" role="status">
           {notice}
         </p>
