@@ -194,6 +194,12 @@ export async function runTurn(
         searchQuery: text.slice(0, LIMIT.searchQueryChars),
       };
     });
+    // A bare phone number or code has no language, and the router calls it English.
+    const said = [...rows].reverse().find((m) => m.role === "assistant")?.content;
+    if (said && !/\p{L}/u.test(text)) {
+      route.lang = hasArabic(said) ? "ar" : "en";
+      if (route.lang === "ar" && route.dialect === "en") route.dialect = "msa";
+    }
     const playbook = config.playbooks.find((p) => p.intent === route.intent);
 
     // 5. Retrieve. If it fails, the turn goes on without knowledge.

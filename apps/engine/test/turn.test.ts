@@ -143,6 +143,20 @@ test("an Arabic reply never carries Arabic-Indic digits", async () => {
   expect(events.slice(1).map((e) => e.text)).toEqual(Array(2).fill("رصيدك 1,412.50 درهم"));
 });
 
+test("a message without letters, like a code, keeps the last reply's language", async () => {
+  const conv = await newConversation();
+  const main = new MockLanguageModelV4({ doStream: [say("ما رقم هاتفك؟"), say("تم")] });
+  // the router calls everything English, as the live one did for a bare phone number
+  const { deps } = fakeDeps({
+    guard: guard(),
+    small: new MockLanguageModelV4({ doGenerate: async () => route(false) }),
+    main,
+  });
+  await runTurn(deps, conv, "كم فاتورتي؟");
+  await runTurn(deps, conv, "123456");
+  expect(JSON.stringify(main.doStreamCalls[1]?.prompt)).toContain("Language: reply in Arabic.");
+});
+
 test("hands off and then stays silent", async () => {
   const conv = await newConversation();
   const main = new MockLanguageModelV4({
