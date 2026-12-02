@@ -1,6 +1,8 @@
 // `pnpm chat <tenant> [persona]`: a terminal client for the local engine (run `pnpm dev` first).
 // `persona` is a demo persona's first name (e.g. fatima). With one, it also opens the demo phone
 // socket, the only one that receives that persona's OTP codes.
+// RECORD=<file> also writes the events as a replay for the demo page (no token, no key).
+import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const [tenant, personaName] = process.argv.slice(2);
@@ -55,9 +57,22 @@ const open = (role: "chat" | "phone") =>
 const chat = await open("chat");
 const phoneSocket = persona ? await open("phone") : undefined;
 
+// Gaps over 2.5 s are shortened, and each new question waits 3 s more, to leave time to read.
+const steps: { at: number; event: Record<string, unknown> }[] = [];
+let last = 0;
+let at = 0;
+const record = ({ nonce: _, phone: __, ...event }: Record<string, unknown>) => {
+  const now = Date.now();
+  at += last ? Math.min(now - last, 2500) : 500;
+  last = now;
+  if (event.role === "customer" && steps.length > 1) at += 3000;
+  steps.push({ at, event });
+};
+
 let streaming = false;
 chat.addEventListener("message", (e) => {
   const ev = JSON.parse(String(e.data));
+  record(ev);
   if (ev.type === "delta") {
     if (!streaming) process.stdout.write("bot> ");
     streaming = true;
@@ -74,7 +89,9 @@ chat.addEventListener("message", (e) => {
 });
 phoneSocket?.addEventListener("message", (e) => {
   const ev = JSON.parse(String(e.data));
-  if (ev.type === "otp") console.log(`[demo phone] code: ${ev.code}`);
+  if (ev.type !== "otp") return;
+  record(ev);
+  console.log(`[demo phone] code: ${ev.code}`);
 });
 
 console.log(`conversation ${id} on ${tenant}. Type a message; Ctrl+C to quit.`);
@@ -85,4 +102,12 @@ rl.on("line", (line) => {
   const text = line.trim();
   if (text) chat.send(JSON.stringify({ type: "message", text }));
 });
-rl.on("close", () => process.exit(0));
+rl.on("close", () => {
+  if (process.env.RECORD)
+    writeFileSync(
+      process.env.RECORD,
+      `${JSON.stringify({ persona: persona?.name.split(" ")[0] ?? "", steps }, null, 1)}
+`,
+    );
+  process.exit(0);
+});

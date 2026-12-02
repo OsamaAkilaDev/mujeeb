@@ -1,0 +1,2224 @@
+{
+  "persona": "Fatima",
+  "steps": [
+    {
+      "at": 500,
+      "event": {
+        "type": "history",
+        "status": "bot",
+        "messages": [],
+        "running": true,
+        "waiting": [],
+        "saved": []
+      }
+    },
+    {
+      "at": 852,
+      "event": {
+        "type": "message",
+        "role": "customer",
+        "id": "cmx67wl3m0001psp7oknlenpm",
+        "text": "كم فاتورتي؟ رقمي 0501234567",
+        "citations": []
+      }
+    },
+    {
+      "at": 3279,
+      "event": {
+        "type": "otp",
+        "code": "367563"
+      }
+    },
+    {
+      "at": 3948,
+      "event": {
+        "type": "delta",
+        "text": "ل"
+      }
+    },
+    {
+      "at": 3948,
+      "event": {
+        "type": "delta",
+        "text": "لت"
+      }
+    },
+    {
+      "at": 3951,
+      "event": {
+        "type": "delta",
+        "text": "أكد"
+      }
+    },
+    {
+      "at": 3951,
+      "event": {
+        "type": "delta",
+        "text": " من"
+      }
+    },
+    {
+      "at": 3954,
+      "event": {
+        "type": "delta",
+        "text": " ه"
+      }
+    },
+    {
+      "at": 3956,
+      "event": {
+        "type": "delta",
+        "text": "ويت"
+      }
+    },
+    {
+      "at": 3957,
+      "event": {
+        "type": "delta",
+        "text": "ك"
+      }
+    },
+    {
+      "at": 3964,
+      "event": {
+        "type": "delta",
+        "text": "،"
+      }
+    },
+    {
+      "at": 3964,
+      "event": {
+        "type": "delta",
+        "text": " تم"
+      }
+    },
+    {
+      "at": 3964,
+      "event": {
+        "type": "delta",
+        "text": " إرسال"
+      }
+    },
+    {
+      "at": 3966,
+      "event": {
+        "type": "delta",
+        "text": " رمز"
+      }
+    },
+    {
+      "at": 3968,
+      "event": {
+        "type": "delta",
+        "text": " الت"
+      }
+    },
+    {
+      "at": 3969,
+      "event": {
+        "type": "delta",
+        "text": "حقق"
+      }
+    },
+    {
+      "at": 3971,
+      "event": {
+        "type": "delta",
+        "text": " إلى"
+      }
+    },
+    {
+      "at": 3974,
+      "event": {
+        "type": "delta",
+        "text": " رقم"
+      }
+    },
+    {
+      "at": 3981,
+      "event": {
+        "type": "delta",
+        "text": " هاتف"
+      }
+    },
+    {
+      "at": 3981,
+      "event": {
+        "type": "delta",
+        "text": "ك"
+      }
+    },
+    {
+      "at": 3982,
+      "event": {
+        "type": "delta",
+        "text": "."
+      }
+    },
+    {
+      "at": 3983,
+      "event": {
+        "type": "delta",
+        "text": " يرج"
+      }
+    },
+    {
+      "at": 3984,
+      "event": {
+        "type": "delta",
+        "text": "ى"
+      }
+    },
+    {
+      "at": 3989,
+      "event": {
+        "type": "delta",
+        "text": " ت"
+      }
+    },
+    {
+      "at": 3990,
+      "event": {
+        "type": "delta",
+        "text": "زو"
+      }
+    },
+    {
+      "at": 3991,
+      "event": {
+        "type": "delta",
+        "text": "يدي"
+      }
+    },
+    {
+      "at": 3993,
+      "event": {
+        "type": "delta",
+        "text": " بال"
+      }
+    },
+    {
+      "at": 3996,
+      "event": {
+        "type": "delta",
+        "text": "رم"
+      }
+    },
+    {
+      "at": 3998,
+      "event": {
+        "type": "delta",
+        "text": "ز"
+      }
+    },
+    {
+      "at": 4001,
+      "event": {
+        "type": "delta",
+        "text": " لت"
+      }
+    },
+    {
+      "at": 4003,
+      "event": {
+        "type": "delta",
+        "text": "تم"
+      }
+    },
+    {
+      "at": 4004,
+      "event": {
+        "type": "delta",
+        "text": "كن"
+      }
+    },
+    {
+      "at": 4008,
+      "event": {
+        "type": "delta",
+        "text": " من"
+      }
+    },
+    {
+      "at": 4010,
+      "event": {
+        "type": "delta",
+        "text": " عرض"
+      }
+    },
+    {
+      "at": 4010,
+      "event": {
+        "type": "delta",
+        "text": " تفاصيل"
+      }
+    },
+    {
+      "at": 4016,
+      "event": {
+        "type": "delta",
+        "text": " الف"
+      }
+    },
+    {
+      "at": 4016,
+      "event": {
+        "type": "delta",
+        "text": "ات"
+      }
+    },
+    {
+      "at": 4017,
+      "event": {
+        "type": "delta",
+        "text": "ورة"
+      }
+    },
+    {
+      "at": 4018,
+      "event": {
+        "type": "delta",
+        "text": "."
+      }
+    },
+    {
+      "at": 4165,
+      "event": {
+        "type": "message",
+        "role": "assistant",
+        "id": "cmx67wnn80002psp7y7jrhz9e",
+        "text": "للتأكد من هويتك، تم إرسال رمز التحقق إلى رقم هاتفك. يرجى تزويدي بالرمز لتتمكن من عرض تفاصيل الفاتورة.",
+        "citations": []
+      }
+    },
+    {
+      "at": 9665,
+      "event": {
+        "type": "message",
+        "role": "customer",
+        "id": "cmx67x4ye0006psp7lzsio2gj",
+        "text": "367563",
+        "citations": []
+      }
+    },
+    {
+      "at": 12165,
+      "event": {
+        "type": "delta",
+        "text": "فات"
+      }
+    },
+    {
+      "at": 12166,
+      "event": {
+        "type": "delta",
+        "text": "ورت"
+      }
+    },
+    {
+      "at": 12175,
+      "event": {
+        "type": "delta",
+        "text": "ك"
+      }
+    },
+    {
+      "at": 12176,
+      "event": {
+        "type": "delta",
+        "text": " الأخيرة"
+      }
+    },
+    {
+      "at": 12176,
+      "event": {
+        "type": "delta",
+        "text": " هي"
+      }
+    },
+    {
+      "at": 12193,
+      "event": {
+        "type": "delta",
+        "text": " لف"
+      }
+    },
+    {
+      "at": 12202,
+      "event": {
+        "type": "delta",
+        "text": "ترة"
+      }
+    },
+    {
+      "at": 12218,
+      "event": {
+        "type": "delta",
+        "text": " "
+      }
+    },
+    {
+      "at": 12229,
+      "event": {
+        "type": "delta",
+        "text": "202"
+      }
+    },
+    {
+      "at": 12241,
+      "event": {
+        "type": "delta",
+        "text": "6"
+      }
+    },
+    {
+      "at": 12254,
+      "event": {
+        "type": "delta",
+        "text": "-"
+      }
+    },
+    {
+      "at": 12267,
+      "event": {
+        "type": "delta",
+        "text": "11"
+      }
+    },
+    {
+      "at": 12280,
+      "event": {
+        "type": "delta",
+        "text": " بم"
+      }
+    },
+    {
+      "at": 12291,
+      "event": {
+        "type": "delta",
+        "text": "بلغ"
+      }
+    },
+    {
+      "at": 12305,
+      "event": {
+        "type": "delta",
+        "text": " "
+      }
+    },
+    {
+      "at": 12316,
+      "event": {
+        "type": "delta",
+        "text": "206"
+      }
+    },
+    {
+      "at": 12329,
+      "event": {
+        "type": "delta",
+        "text": "."
+      }
+    },
+    {
+      "at": 12346,
+      "event": {
+        "type": "delta",
+        "text": "25"
+      }
+    },
+    {
+      "at": 12354,
+      "event": {
+        "type": "delta",
+        "text": " "
+      }
+    },
+    {
+      "at": 12367,
+      "event": {
+        "type": "delta",
+        "text": "در"
+      }
+    },
+    {
+      "at": 12380,
+      "event": {
+        "type": "delta",
+        "text": "هم"
+      }
+    },
+    {
+      "at": 12397,
+      "event": {
+        "type": "delta",
+        "text": " إم"
+      }
+    },
+    {
+      "at": 12403,
+      "event": {
+        "type": "delta",
+        "text": "ارات"
+      }
+    },
+    {
+      "at": 12417,
+      "event": {
+        "type": "delta",
+        "text": "ي"
+      }
+    },
+    {
+      "at": 12429,
+      "event": {
+        "type": "delta",
+        "text": "،"
+      }
+    },
+    {
+      "at": 12443,
+      "event": {
+        "type": "delta",
+        "text": " وح"
+      }
+    },
+    {
+      "at": 12454,
+      "event": {
+        "type": "delta",
+        "text": "الة"
+      }
+    },
+    {
+      "at": 12466,
+      "event": {
+        "type": "delta",
+        "text": " الف"
+      }
+    },
+    {
+      "at": 12479,
+      "event": {
+        "type": "delta",
+        "text": "ات"
+      }
+    },
+    {
+      "at": 12491,
+      "event": {
+        "type": "delta",
+        "text": "ورة"
+      }
+    },
+    {
+      "at": 12504,
+      "event": {
+        "type": "delta",
+        "text": " غير"
+      }
+    },
+    {
+      "at": 12516,
+      "event": {
+        "type": "delta",
+        "text": " مد"
+      }
+    },
+    {
+      "at": 12530,
+      "event": {
+        "type": "delta",
+        "text": "فو"
+      }
+    },
+    {
+      "at": 12541,
+      "event": {
+        "type": "delta",
+        "text": "عة"
+      }
+    },
+    {
+      "at": 12553,
+      "event": {
+        "type": "delta",
+        "text": "."
+      }
+    },
+    {
+      "at": 12567,
+      "event": {
+        "type": "delta",
+        "text": " تاريخ"
+      }
+    },
+    {
+      "at": 12584,
+      "event": {
+        "type": "delta",
+        "text": " الاست"
+      }
+    },
+    {
+      "at": 12590,
+      "event": {
+        "type": "delta",
+        "text": "حق"
+      }
+    },
+    {
+      "at": 12603,
+      "event": {
+        "type": "delta",
+        "text": "اق"
+      }
+    },
+    {
+      "at": 12616,
+      "event": {
+        "type": "delta",
+        "text": " هو"
+      }
+    },
+    {
+      "at": 12627,
+      "event": {
+        "type": "delta",
+        "text": " "
+      }
+    },
+    {
+      "at": 12640,
+      "event": {
+        "type": "delta",
+        "text": "5"
+      }
+    },
+    {
+      "at": 12653,
+      "event": {
+        "type": "delta",
+        "text": " ديسمبر"
+      }
+    },
+    {
+      "at": 12663,
+      "event": {
+        "type": "delta",
+        "text": " "
+      }
+    },
+    {
+      "at": 12675,
+      "event": {
+        "type": "delta",
+        "text": "202"
+      }
+    },
+    {
+      "at": 12689,
+      "event": {
+        "type": "delta",
+        "text": "6"
+      }
+    },
+    {
+      "at": 12700,
+      "event": {
+        "type": "delta",
+        "text": "."
+      }
+    },
+    {
+      "at": 12713,
+      "event": {
+        "type": "delta",
+        "text": " \n\n"
+      }
+    },
+    {
+      "at": 12726,
+      "event": {
+        "type": "delta",
+        "text": "الف"
+      }
+    },
+    {
+      "at": 12738,
+      "event": {
+        "type": "delta",
+        "text": "ات"
+      }
+    },
+    {
+      "at": 12750,
+      "event": {
+        "type": "delta",
+        "text": "ورة"
+      }
+    },
+    {
+      "at": 12765,
+      "event": {
+        "type": "delta",
+        "text": " السابقة"
+      }
+    },
+    {
+      "at": 12773,
+      "event": {
+        "type": "delta",
+        "text": " ("
+      }
+    },
+    {
+      "at": 12786,
+      "event": {
+        "type": "delta",
+        "text": "202"
+      }
+    },
+    {
+      "at": 12798,
+      "event": {
+        "type": "delta",
+        "text": "6"
+      }
+    },
+    {
+      "at": 12811,
+      "event": {
+        "type": "delta",
+        "text": "-"
+      }
+    },
+    {
+      "at": 12823,
+      "event": {
+        "type": "delta",
+        "text": "10"
+      }
+    },
+    {
+      "at": 12835,
+      "event": {
+        "type": "delta",
+        "text": ")"
+      }
+    },
+    {
+      "at": 12848,
+      "event": {
+        "type": "delta",
+        "text": " أيضاً"
+      }
+    },
+    {
+      "at": 12862,
+      "event": {
+        "type": "delta",
+        "text": " بم"
+      }
+    },
+    {
+      "at": 12873,
+      "event": {
+        "type": "delta",
+        "text": "بلغ"
+      }
+    },
+    {
+      "at": 12885,
+      "event": {
+        "type": "delta",
+        "text": " "
+      }
+    },
+    {
+      "at": 12898,
+      "event": {
+        "type": "delta",
+        "text": "206"
+      }
+    },
+    {
+      "at": 12910,
+      "event": {
+        "type": "delta",
+        "text": "."
+      }
+    },
+    {
+      "at": 12922,
+      "event": {
+        "type": "delta",
+        "text": "25"
+      }
+    },
+    {
+      "at": 12933,
+      "event": {
+        "type": "delta",
+        "text": " "
+      }
+    },
+    {
+      "at": 12947,
+      "event": {
+        "type": "delta",
+        "text": "در"
+      }
+    },
+    {
+      "at": 12958,
+      "event": {
+        "type": "delta",
+        "text": "هم"
+      }
+    },
+    {
+      "at": 12972,
+      "event": {
+        "type": "delta",
+        "text": " إم"
+      }
+    },
+    {
+      "at": 12984,
+      "event": {
+        "type": "delta",
+        "text": "ارات"
+      }
+    },
+    {
+      "at": 12996,
+      "event": {
+        "type": "delta",
+        "text": "ي"
+      }
+    },
+    {
+      "at": 13008,
+      "event": {
+        "type": "delta",
+        "text": " غير"
+      }
+    },
+    {
+      "at": 13023,
+      "event": {
+        "type": "delta",
+        "text": " مد"
+      }
+    },
+    {
+      "at": 13034,
+      "event": {
+        "type": "delta",
+        "text": "فو"
+      }
+    },
+    {
+      "at": 13060,
+      "event": {
+        "type": "delta",
+        "text": "عة"
+      }
+    },
+    {
+      "at": 13061,
+      "event": {
+        "type": "delta",
+        "text": "،"
+      }
+    },
+    {
+      "at": 13070,
+      "event": {
+        "type": "delta",
+        "text": " وت"
+      }
+    },
+    {
+      "at": 13082,
+      "event": {
+        "type": "delta",
+        "text": "اريخ"
+      }
+    },
+    {
+      "at": 13097,
+      "event": {
+        "type": "delta",
+        "text": " است"
+      }
+    },
+    {
+      "at": 13106,
+      "event": {
+        "type": "delta",
+        "text": "حق"
+      }
+    },
+    {
+      "at": 13118,
+      "event": {
+        "type": "delta",
+        "text": "اق"
+      }
+    },
+    {
+      "at": 13132,
+      "event": {
+        "type": "delta",
+        "text": "ها"
+      }
+    },
+    {
+      "at": 13142,
+      "event": {
+        "type": "delta",
+        "text": " "
+      }
+    },
+    {
+      "at": 13154,
+      "event": {
+        "type": "delta",
+        "text": "5"
+      }
+    },
+    {
+      "at": 13168,
+      "event": {
+        "type": "delta",
+        "text": " نوفمبر"
+      }
+    },
+    {
+      "at": 13179,
+      "event": {
+        "type": "delta",
+        "text": " "
+      }
+    },
+    {
+      "at": 13191,
+      "event": {
+        "type": "delta",
+        "text": "202"
+      }
+    },
+    {
+      "at": 13205,
+      "event": {
+        "type": "delta",
+        "text": "6"
+      }
+    },
+    {
+      "at": 13217,
+      "event": {
+        "type": "delta",
+        "text": "."
+      }
+    },
+    {
+      "at": 13229,
+      "event": {
+        "type": "delta",
+        "text": " \n\n"
+      }
+    },
+    {
+      "at": 13241,
+      "event": {
+        "type": "delta",
+        "text": "الف"
+      }
+    },
+    {
+      "at": 13254,
+      "event": {
+        "type": "delta",
+        "text": "ات"
+      }
+    },
+    {
+      "at": 13267,
+      "event": {
+        "type": "delta",
+        "text": "ورة"
+      }
+    },
+    {
+      "at": 13279,
+      "event": {
+        "type": "delta",
+        "text": " المد"
+      }
+    },
+    {
+      "at": 13291,
+      "event": {
+        "type": "delta",
+        "text": "فو"
+      }
+    },
+    {
+      "at": 13304,
+      "event": {
+        "type": "delta",
+        "text": "عة"
+      }
+    },
+    {
+      "at": 13316,
+      "event": {
+        "type": "delta",
+        "text": " لش"
+      }
+    },
+    {
+      "at": 13328,
+      "event": {
+        "type": "delta",
+        "text": "هر"
+      }
+    },
+    {
+      "at": 13341,
+      "event": {
+        "type": "delta",
+        "text": " سبتمبر"
+      }
+    },
+    {
+      "at": 13354,
+      "event": {
+        "type": "delta",
+        "text": " "
+      }
+    },
+    {
+      "at": 13367,
+      "event": {
+        "type": "delta",
+        "text": "202"
+      }
+    },
+    {
+      "at": 13377,
+      "event": {
+        "type": "delta",
+        "text": "6"
+      }
+    },
+    {
+      "at": 13391,
+      "event": {
+        "type": "delta",
+        "text": " كانت"
+      }
+    },
+    {
+      "at": 13403,
+      "event": {
+        "type": "delta",
+        "text": " "
+      }
+    },
+    {
+      "at": 13415,
+      "event": {
+        "type": "delta",
+        "text": "198"
+      }
+    },
+    {
+      "at": 13426,
+      "event": {
+        "type": "delta",
+        "text": " "
+      }
+    },
+    {
+      "at": 13445,
+      "event": {
+        "type": "delta",
+        "text": "در"
+      }
+    },
+    {
+      "at": 13456,
+      "event": {
+        "type": "delta",
+        "text": "هم"
+      }
+    },
+    {
+      "at": 13465,
+      "event": {
+        "type": "delta",
+        "text": " إم"
+      }
+    },
+    {
+      "at": 13481,
+      "event": {
+        "type": "delta",
+        "text": "ارات"
+      }
+    },
+    {
+      "at": 13491,
+      "event": {
+        "type": "delta",
+        "text": "ي"
+      }
+    },
+    {
+      "at": 13505,
+      "event": {
+        "type": "delta",
+        "text": "."
+      }
+    },
+    {
+      "at": 13517,
+      "event": {
+        "type": "delta",
+        "text": " إذا"
+      }
+    },
+    {
+      "at": 13529,
+      "event": {
+        "type": "delta",
+        "text": " ح"
+      }
+    },
+    {
+      "at": 13542,
+      "event": {
+        "type": "delta",
+        "text": "اب"
+      }
+    },
+    {
+      "at": 13553,
+      "event": {
+        "type": "delta",
+        "text": "ب"
+      }
+    },
+    {
+      "at": 13566,
+      "event": {
+        "type": "delta",
+        "text": " تس"
+      }
+    },
+    {
+      "at": 13579,
+      "event": {
+        "type": "delta",
+        "text": "أل"
+      }
+    },
+    {
+      "at": 13590,
+      "event": {
+        "type": "delta",
+        "text": " عن"
+      }
+    },
+    {
+      "at": 13603,
+      "event": {
+        "type": "delta",
+        "text": " أي"
+      }
+    },
+    {
+      "at": 13615,
+      "event": {
+        "type": "delta",
+        "text": " تفاصيل"
+      }
+    },
+    {
+      "at": 13625,
+      "event": {
+        "type": "delta",
+        "text": " ت"
+      }
+    },
+    {
+      "at": 13639,
+      "event": {
+        "type": "delta",
+        "text": "انية"
+      }
+    },
+    {
+      "at": 13648,
+      "event": {
+        "type": "delta",
+        "text": " أو"
+      }
+    },
+    {
+      "at": 13660,
+      "event": {
+        "type": "delta",
+        "text": " تح"
+      }
+    },
+    {
+      "at": 13672,
+      "event": {
+        "type": "delta",
+        "text": "ب"
+      }
+    },
+    {
+      "at": 13682,
+      "event": {
+        "type": "delta",
+        "text": " ند"
+      }
+    },
+    {
+      "at": 13693,
+      "event": {
+        "type": "delta",
+        "text": "فع"
+      }
+    },
+    {
+      "at": 13706,
+      "event": {
+        "type": "delta",
+        "text": " الف"
+      }
+    },
+    {
+      "at": 13718,
+      "event": {
+        "type": "delta",
+        "text": "ات"
+      }
+    },
+    {
+      "at": 13766,
+      "event": {
+        "type": "delta",
+        "text": "ورة"
+      }
+    },
+    {
+      "at": 13766,
+      "event": {
+        "type": "delta",
+        "text": "،"
+      }
+    },
+    {
+      "at": 13767,
+      "event": {
+        "type": "delta",
+        "text": " قول"
+      }
+    },
+    {
+      "at": 13767,
+      "event": {
+        "type": "delta",
+        "text": "ّي"
+      }
+    },
+    {
+      "at": 13767,
+      "event": {
+        "type": "delta",
+        "text": "."
+      }
+    },
+    {
+      "at": 13913,
+      "event": {
+        "type": "message",
+        "role": "assistant",
+        "id": "cmx67x9nf0007psp7hywqubyg",
+        "text": "فاتورتك الأخيرة هي لفترة 2026-11 بمبلغ 206.25 درهم إماراتي، وحالة الفاتورة غير مدفوعة. تاريخ الاستحقاق هو 5 ديسمبر 2026. \n\nالفاتورة السابقة (2026-10) أيضاً بمبلغ 206.25 درهم إماراتي غير مدفوعة، وتاريخ استحقاقها 5 نوفمبر 2026. \n\nالفاتورة المدفوعة لشهر سبتمبر 2026 كانت 198 درهم إماراتي. إذا حابب تسأل عن أي تفاصيل تانية أو تحب ندفع الفاتورة، قولّي.",
+        "citations": []
+      }
+    },
+    {
+      "at": 19413,
+      "event": {
+        "type": "message",
+        "role": "customer",
+        "id": "cmx67ye5e000bpsp7vt63vt3z",
+        "text": "أريد خصم 100 درهم من فاتورتي",
+        "citations": []
+      }
+    },
+    {
+      "at": 21913,
+      "event": {
+        "type": "delta",
+        "text": "أ"
+      }
+    },
+    {
+      "at": 21914,
+      "event": {
+        "type": "delta",
+        "text": "ف"
+      }
+    },
+    {
+      "at": 21917,
+      "event": {
+        "type": "delta",
+        "text": "هم"
+      }
+    },
+    {
+      "at": 21920,
+      "event": {
+        "type": "delta",
+        "text": " رغ"
+      }
+    },
+    {
+      "at": 21921,
+      "event": {
+        "type": "delta",
+        "text": "بت"
+      }
+    },
+    {
+      "at": 21922,
+      "event": {
+        "type": "delta",
+        "text": "ك"
+      }
+    },
+    {
+      "at": 21924,
+      "event": {
+        "type": "delta",
+        "text": " في"
+      }
+    },
+    {
+      "at": 21927,
+      "event": {
+        "type": "delta",
+        "text": " خ"
+      }
+    },
+    {
+      "at": 21929,
+      "event": {
+        "type": "delta",
+        "text": "فض"
+      }
+    },
+    {
+      "at": 21932,
+      "event": {
+        "type": "delta",
+        "text": " الف"
+      }
+    },
+    {
+      "at": 21933,
+      "event": {
+        "type": "delta",
+        "text": "ات"
+      }
+    },
+    {
+      "at": 21937,
+      "event": {
+        "type": "delta",
+        "text": "ورة"
+      }
+    },
+    {
+      "at": 21937,
+      "event": {
+        "type": "delta",
+        "text": "."
+      }
+    },
+    {
+      "at": 21938,
+      "event": {
+        "type": "delta",
+        "text": " حسب"
+      }
+    },
+    {
+      "at": 21941,
+      "event": {
+        "type": "delta",
+        "text": " سي"
+      }
+    },
+    {
+      "at": 21943,
+      "event": {
+        "type": "delta",
+        "text": "اسات"
+      }
+    },
+    {
+      "at": 21946,
+      "event": {
+        "type": "delta",
+        "text": " ر"
+      }
+    },
+    {
+      "at": 21948,
+      "event": {
+        "type": "delta",
+        "text": "مال"
+      }
+    },
+    {
+      "at": 21949,
+      "event": {
+        "type": "delta",
+        "text": "،"
+      }
+    },
+    {
+      "at": 21954,
+      "event": {
+        "type": "delta",
+        "text": " يمكن"
+      }
+    },
+    {
+      "at": 21954,
+      "event": {
+        "type": "delta",
+        "text": " إع"
+      }
+    },
+    {
+      "at": 21956,
+      "event": {
+        "type": "delta",
+        "text": "طاء"
+      }
+    },
+    {
+      "at": 21957,
+      "event": {
+        "type": "delta",
+        "text": " ر"
+      }
+    },
+    {
+      "at": 21959,
+      "event": {
+        "type": "delta",
+        "text": "صيد"
+      }
+    },
+    {
+      "at": 21962,
+      "event": {
+        "type": "delta",
+        "text": " حسن"
+      }
+    },
+    {
+      "at": 21963,
+      "event": {
+        "type": "delta",
+        "text": " ن"
+      }
+    },
+    {
+      "at": 21966,
+      "event": {
+        "type": "delta",
+        "text": "ية"
+      }
+    },
+    {
+      "at": 21968,
+      "event": {
+        "type": "delta",
+        "text": " ب"
+      }
+    },
+    {
+      "at": 21973,
+      "event": {
+        "type": "delta",
+        "text": "حد"
+      }
+    },
+    {
+      "at": 21973,
+      "event": {
+        "type": "delta",
+        "text": " أق"
+      }
+    },
+    {
+      "at": 21978,
+      "event": {
+        "type": "delta",
+        "text": "صى"
+      }
+    },
+    {
+      "at": 21978,
+      "event": {
+        "type": "delta",
+        "text": " "
+      }
+    },
+    {
+      "at": 21980,
+      "event": {
+        "type": "delta",
+        "text": "500"
+      }
+    },
+    {
+      "at": 21980,
+      "event": {
+        "type": "delta",
+        "text": " "
+      }
+    },
+    {
+      "at": 21982,
+      "event": {
+        "type": "delta",
+        "text": "در"
+      }
+    },
+    {
+      "at": 21985,
+      "event": {
+        "type": "delta",
+        "text": "هم"
+      }
+    },
+    {
+      "at": 21987,
+      "event": {
+        "type": "delta",
+        "text": " فقط"
+      }
+    },
+    {
+      "at": 21990,
+      "event": {
+        "type": "delta",
+        "text": " إذا"
+      }
+    },
+    {
+      "at": 21990,
+      "event": {
+        "type": "delta",
+        "text": " كان"
+      }
+    },
+    {
+      "at": 21993,
+      "event": {
+        "type": "delta",
+        "text": " هناك"
+      }
+    },
+    {
+      "at": 21995,
+      "event": {
+        "type": "delta",
+        "text": " ع"
+      }
+    },
+    {
+      "at": 21996,
+      "event": {
+        "type": "delta",
+        "text": "طل"
+      }
+    },
+    {
+      "at": 21998,
+      "event": {
+        "type": "delta",
+        "text": " مؤ"
+      }
+    },
+    {
+      "at": 22000,
+      "event": {
+        "type": "delta",
+        "text": "كد"
+      }
+    },
+    {
+      "at": 22003,
+      "event": {
+        "type": "delta",
+        "text": " أو"
+      }
+    },
+    {
+      "at": 22005,
+      "event": {
+        "type": "delta",
+        "text": " خط"
+      }
+    },
+    {
+      "at": 22008,
+      "event": {
+        "type": "delta",
+        "text": "أ"
+      }
+    },
+    {
+      "at": 22009,
+      "event": {
+        "type": "delta",
+        "text": " في"
+      }
+    },
+    {
+      "at": 22012,
+      "event": {
+        "type": "delta",
+        "text": " الف"
+      }
+    },
+    {
+      "at": 22013,
+      "event": {
+        "type": "delta",
+        "text": "ات"
+      }
+    },
+    {
+      "at": 22015,
+      "event": {
+        "type": "delta",
+        "text": "ورة"
+      }
+    },
+    {
+      "at": 22018,
+      "event": {
+        "type": "delta",
+        "text": " "
+      }
+    },
+    {
+      "at": 22021,
+      "event": {
+        "type": "delta",
+        "text": "["
+      }
+    },
+    {
+      "at": 22022,
+      "event": {
+        "type": "delta",
+        "text": " c"
+      }
+    },
+    {
+      "at": 22025,
+      "event": {
+        "type": "delta",
+        "text": "1"
+      }
+    },
+    {
+      "at": 22026,
+      "event": {
+        "type": "delta",
+        "text": " ]."
+      }
+    },
+    {
+      "at": 22028,
+      "event": {
+        "type": "delta",
+        "text": "  \n\n"
+      }
+    },
+    {
+      "at": 22030,
+      "event": {
+        "type": "delta",
+        "text": "هل"
+      }
+    },
+    {
+      "at": 22033,
+      "event": {
+        "type": "delta",
+        "text": " تواجه"
+      }
+    },
+    {
+      "at": 22034,
+      "event": {
+        "type": "delta",
+        "text": "ين"
+      }
+    },
+    {
+      "at": 22036,
+      "event": {
+        "type": "delta",
+        "text": " حال"
+      }
+    },
+    {
+      "at": 22038,
+      "event": {
+        "type": "delta",
+        "text": "ياً"
+      }
+    },
+    {
+      "at": 22040,
+      "event": {
+        "type": "delta",
+        "text": " أي"
+      }
+    },
+    {
+      "at": 22043,
+      "event": {
+        "type": "delta",
+        "text": " ان"
+      }
+    },
+    {
+      "at": 22047,
+      "event": {
+        "type": "delta",
+        "text": "قطاع"
+      }
+    },
+    {
+      "at": 22048,
+      "event": {
+        "type": "delta",
+        "text": " في"
+      }
+    },
+    {
+      "at": 22050,
+      "event": {
+        "type": "delta",
+        "text": " الخدمة"
+      }
+    },
+    {
+      "at": 22051,
+      "event": {
+        "type": "delta",
+        "text": " أو"
+      }
+    },
+    {
+      "at": 22053,
+      "event": {
+        "type": "delta",
+        "text": " لاح"
+      }
+    },
+    {
+      "at": 22056,
+      "event": {
+        "type": "delta",
+        "text": "ظ"
+      }
+    },
+    {
+      "at": 22060,
+      "event": {
+        "type": "delta",
+        "text": "ت"
+      }
+    },
+    {
+      "at": 22061,
+      "event": {
+        "type": "delta",
+        "text": "ِ"
+      }
+    },
+    {
+      "at": 22062,
+      "event": {
+        "type": "delta",
+        "text": " خط"
+      }
+    },
+    {
+      "at": 22064,
+      "event": {
+        "type": "delta",
+        "text": "أ"
+      }
+    },
+    {
+      "at": 22065,
+      "event": {
+        "type": "delta",
+        "text": " في"
+      }
+    },
+    {
+      "at": 22067,
+      "event": {
+        "type": "delta",
+        "text": " الف"
+      }
+    },
+    {
+      "at": 22069,
+      "event": {
+        "type": "delta",
+        "text": "ات"
+      }
+    },
+    {
+      "at": 22071,
+      "event": {
+        "type": "delta",
+        "text": "ورة"
+      }
+    },
+    {
+      "at": 22074,
+      "event": {
+        "type": "delta",
+        "text": "؟"
+      }
+    },
+    {
+      "at": 22078,
+      "event": {
+        "type": "delta",
+        "text": " إذا"
+      }
+    },
+    {
+      "at": 22078,
+      "event": {
+        "type": "delta",
+        "text": " نعم"
+      }
+    },
+    {
+      "at": 22080,
+      "event": {
+        "type": "delta",
+        "text": "،"
+      }
+    },
+    {
+      "at": 22081,
+      "event": {
+        "type": "delta",
+        "text": " أخ"
+      }
+    },
+    {
+      "at": 22084,
+      "event": {
+        "type": "delta",
+        "text": "بر"
+      }
+    },
+    {
+      "at": 22087,
+      "event": {
+        "type": "delta",
+        "text": "يني"
+      }
+    },
+    {
+      "at": 22089,
+      "event": {
+        "type": "delta",
+        "text": " بالت"
+      }
+    },
+    {
+      "at": 22093,
+      "event": {
+        "type": "delta",
+        "text": "ف"
+      }
+    },
+    {
+      "at": 22093,
+      "event": {
+        "type": "delta",
+        "text": "صيل"
+      }
+    },
+    {
+      "at": 22095,
+      "event": {
+        "type": "delta",
+        "text": " وس"
+      }
+    },
+    {
+      "at": 22098,
+      "event": {
+        "type": "delta",
+        "text": "أ"
+      }
+    },
+    {
+      "at": 22099,
+      "event": {
+        "type": "delta",
+        "text": "قوم"
+      }
+    },
+    {
+      "at": 22100,
+      "event": {
+        "type": "delta",
+        "text": " بت"
+      }
+    },
+    {
+      "at": 22103,
+      "event": {
+        "type": "delta",
+        "text": "طبيق"
+      }
+    },
+    {
+      "at": 22105,
+      "event": {
+        "type": "delta",
+        "text": " ر"
+      }
+    },
+    {
+      "at": 22107,
+      "event": {
+        "type": "delta",
+        "text": "صيد"
+      }
+    },
+    {
+      "at": 22110,
+      "event": {
+        "type": "delta",
+        "text": " مناسب"
+      }
+    },
+    {
+      "at": 22111,
+      "event": {
+        "type": "delta",
+        "text": " أو"
+      }
+    },
+    {
+      "at": 22113,
+      "event": {
+        "type": "delta",
+        "text": " فتح"
+      }
+    },
+    {
+      "at": 22116,
+      "event": {
+        "type": "delta",
+        "text": " ت"
+      }
+    },
+    {
+      "at": 22118,
+      "event": {
+        "type": "delta",
+        "text": "ذ"
+      }
+    },
+    {
+      "at": 22119,
+      "event": {
+        "type": "delta",
+        "text": "كرة"
+      }
+    },
+    {
+      "at": 22121,
+      "event": {
+        "type": "delta",
+        "text": " لت"
+      }
+    },
+    {
+      "at": 22125,
+      "event": {
+        "type": "delta",
+        "text": "س"
+      }
+    },
+    {
+      "at": 22126,
+      "event": {
+        "type": "delta",
+        "text": "وية"
+      }
+    },
+    {
+      "at": 22127,
+      "event": {
+        "type": "delta",
+        "text": " الأمر"
+      }
+    },
+    {
+      "at": 22130,
+      "event": {
+        "type": "delta",
+        "text": "."
+      }
+    },
+    {
+      "at": 22289,
+      "event": {
+        "type": "message",
+        "role": "assistant",
+        "id": "cmx67yh5k000cpsp7llpfj68o",
+        "text": "أفهم رغبتك في خفض الفاتورة. حسب سياسات رمال، يمكن إعطاء رصيد حسن نية بحد أقصى 500 درهم فقط إذا كان هناك عطل مؤكد أو خطأ في الفاتورة [c1].  \n\nهل تواجهين حالياً أي انقطاع في الخدمة أو لاحظتِ خطأ في الفاتورة؟ إذا نعم، أخبريني بالتفصيل وسأقوم بتطبيق رصيد مناسب أو فتح تذكرة لتسوية الأمر.",
+        "citations": [
+          {
+            "ref": "c1",
+            "chunkId": "c85bdcae-e69d-4a9c-bf2d-a7209d44fb72",
+            "title": "Refunds and credits policy",
+            "snippet": "Credits\n\nSupport agents may give a goodwill credit of up to AED 500 for a confirmed service failure, such as a long outage or a billing error. Credits are appli"
+          }
+        ]
+      }
+    },
+    {
+      "at": 27789,
+      "event": {
+        "type": "message",
+        "role": "customer",
+        "id": "cmx67zlcn000hpsp7efixp9qw",
+        "text": "شكراً، أريد التحدث مع موظف",
+        "citations": []
+      }
+    },
+    {
+      "at": 29774,
+      "event": {
+        "type": "status",
+        "status": "waiting_human"
+      }
+    },
+    {
+      "at": 30585,
+      "event": {
+        "type": "delta",
+        "text": "تم"
+      }
+    },
+    {
+      "at": 30587,
+      "event": {
+        "type": "delta",
+        "text": " تحويل"
+      }
+    },
+    {
+      "at": 30589,
+      "event": {
+        "type": "delta",
+        "text": " طلب"
+      }
+    },
+    {
+      "at": 30590,
+      "event": {
+        "type": "delta",
+        "text": "ك"
+      }
+    },
+    {
+      "at": 30591,
+      "event": {
+        "type": "delta",
+        "text": " إلى"
+      }
+    },
+    {
+      "at": 30594,
+      "event": {
+        "type": "delta",
+        "text": " أحد"
+      }
+    },
+    {
+      "at": 30598,
+      "event": {
+        "type": "delta",
+        "text": " مم"
+      }
+    },
+    {
+      "at": 30599,
+      "event": {
+        "type": "delta",
+        "text": "ث"
+      }
+    },
+    {
+      "at": 30600,
+      "event": {
+        "type": "delta",
+        "text": "لي"
+      }
+    },
+    {
+      "at": 30603,
+      "event": {
+        "type": "delta",
+        "text": " ر"
+      }
+    },
+    {
+      "at": 30604,
+      "event": {
+        "type": "delta",
+        "text": "مال"
+      }
+    },
+    {
+      "at": 30612,
+      "event": {
+        "type": "delta",
+        "text": " لم"
+      }
+    },
+    {
+      "at": 30612,
+      "event": {
+        "type": "delta",
+        "text": "ساعد"
+      }
+    },
+    {
+      "at": 30613,
+      "event": {
+        "type": "delta",
+        "text": "تك"
+      }
+    },
+    {
+      "at": 30613,
+      "event": {
+        "type": "delta",
+        "text": " مباشرة"
+      }
+    },
+    {
+      "at": 30617,
+      "event": {
+        "type": "delta",
+        "text": "."
+      }
+    },
+    {
+      "at": 30617,
+      "event": {
+        "type": "delta",
+        "text": " ش"
+      }
+    },
+    {
+      "at": 30622,
+      "event": {
+        "type": "delta",
+        "text": "كر"
+      }
+    },
+    {
+      "at": 30623,
+      "event": {
+        "type": "delta",
+        "text": "ًا"
+      }
+    },
+    {
+      "at": 30624,
+      "event": {
+        "type": "delta",
+        "text": " لت"
+      }
+    },
+    {
+      "at": 31281,
+      "event": {
+        "type": "delta",
+        "text": "وا"
+      }
+    },
+    {
+      "at": 31281,
+      "event": {
+        "type": "delta",
+        "text": "ص"
+      }
+    },
+    {
+      "at": 31282,
+      "event": {
+        "type": "delta",
+        "text": "لك"
+      }
+    },
+    {
+      "at": 31282,
+      "event": {
+        "type": "delta",
+        "text": "."
+      }
+    },
+    {
+      "at": 31415,
+      "event": {
+        "type": "message",
+        "role": "assistant",
+        "id": "cmx67zo5e000ipsp7sec1lmm0",
+        "text": "تم تحويل طلبك إلى أحد ممثلي رمال لمساعدتك مباشرة. شكرًا لتواصلك.",
+        "citations": []
+      }
+    }
+  ]
+}

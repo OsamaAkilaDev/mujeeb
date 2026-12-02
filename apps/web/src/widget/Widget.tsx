@@ -7,7 +7,7 @@ import {
 } from "@phosphor-icons/react";
 import { type FormEvent, memo, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { connect, expired, type Session } from "./socket.ts";
-import { digits, initial, type Message, numbers, parts, reduce } from "./state.ts";
+import { type Action, digits, initial, type Message, numbers, parts, reduce } from "./state.ts";
 import { type Lang, strings } from "./strings.ts";
 import { turnstileToken } from "./turnstile.ts";
 
@@ -19,7 +19,12 @@ export type Options = {
   target?: HTMLElement;
   onSession?(session: Session | null): void;
   onBusy?(busy: boolean): void;
+  /** The provider refused the visitor's own key. */
+  onKeyRejected?(): void;
+  /** Plays recorded events instead of opening a chat. `at` is milliseconds from the start. */
+  replay?: readonly Step[];
 };
+export type Step = { at: number; event: Action };
 export type Control = { key?: string; ask?(text: string): void };
 type Info = {
   agentName: Record<Lang, string>;
@@ -158,6 +163,14 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
   useEffect(() => {
     gone.current = false;
     loadInfo().catch(() => {}); // send() tries again
+    const { replay } = cb.current;
+    if (replay) {
+      const timers = replay.map(({ at, event }) => setTimeout(() => dispatch(event), at));
+      return () => {
+        gone.current = true;
+        timers.forEach(clearTimeout);
+      };
+    }
     try {
       const saved: Session | null = JSON.parse(sessionStorage.getItem(storeKey) ?? "null");
       if (saved && !expired(saved.token)) join(saved);
@@ -169,7 +182,13 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
     };
   }, [storeKey, join, loadInfo]);
 
-  useEffect(() => cb.current.onBusy?.(s.busy), [s.busy]);
+  // braces: a host callback's return value must never become this effect's cleanup
+  useEffect(() => {
+    cb.current.onBusy?.(s.busy);
+  }, [s.busy]);
+  useEffect(() => {
+    if (s.error === "key_rejected") cb.current.onKeyRejected?.();
+  }, [s.error]);
 
   // text the server never saved goes back into the composer, before anything typed since
   useEffect(() => {
@@ -334,7 +353,7 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
       <div className="sr" aria-live="polite">
         {s.news && <p key={s.news.id}>{s.news.text.replace(/\[c\d+\]/g, "")}</p>}
       </div>
-      <footer>
+      <footer hidden={!!o.replay}>
         <slot name="turnstile" />
         <p className="notice" role="status">
           {notice}

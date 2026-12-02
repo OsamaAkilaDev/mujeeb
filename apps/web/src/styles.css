@@ -1,0 +1,81 @@
+@import "tailwindcss";
+@import "@fontsource-variable/alexandria";
+
+/* Design A, "Signal": docs/design/1b-direction.md */
+:root {
+  --bg: oklch(0.955 0.008 165);
+  --surface: oklch(0.99 0.003 165);
+  --sunken: oklch(0.925 0.011 165);
+  --text: oklch(0.24 0.03 168);
+  --muted: oklch(0.46 0.025 168);
+  --line: oklch(0.87 0.013 165);
+  --solid: oklch(0.29 0.045 168);
+  --on-solid: oklch(0.96 0.01 165);
+  --accent: oklch(0.88 0.19 122);
+  --on-accent: oklch(0.24 0.03 168);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: oklch(0.185 0.018 168);
+    --surface: oklch(0.235 0.022 168);
+    --sunken: oklch(0.285 0.025 168);
+    --text: oklch(0.94 0.01 165);
+    --muted: oklch(0.73 0.02 165);
+    --line: oklch(0.34 0.025 168);
+    --solid: oklch(0.36 0.04 168);
+    color-scheme: dark;
+  }
+}
+@theme inline {
+  --font-sans: "Alexandria Variable", system-ui, sans-serif;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-solid: var(--solid);
+  --color-on-solid: var(--on-solid);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --radius-panel: 24px;
+  --radius-control: 14px;
+}
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+  }
+}
+/* sand ripples that read as a signal */
+.ripples {
+  background: repeating-radial-gradient(
+    ellipse at 20% 120%,
+    transparent 0 14px,
+    color-mix(in oklab, var(--accent) 18%, transparent) 14px 15px
+  );
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sms {
+    animation: sms 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  @keyframes sms {
+    from {
+      opacity: 0;
+      transform: translateY(-12px);
+    }
+  }
+}

@@ -233,6 +233,9 @@ header :focus-visible {
   border-radius: 50%;
   background: var(--muted);
 }
+[hidden] {
+  display: none;
+}
 footer {
   padding: 8px 12px 12px;
 }
