@@ -10,7 +10,13 @@
   "ai": { "binding": "AI", "remote": true },
   "triggers": { "crons": ["*/5 * * * *"] },
   "durable_objects": {
-    "bindings": [{ "name": "CONVERSATION", "class_name": "ConversationDO" }]
+    "bindings": [
+      { "name": "CONVERSATION", "class_name": "ConversationDO" },
+      { "name": "LIMITS", "class_name": "LimitsDO" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ConversationDO"] }]
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ConversationDO"] },
+    { "tag": "v2", "new_sqlite_classes": ["LimitsDO"] }
+  ]
 }

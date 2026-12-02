@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 import { runTurn } from "./agent/turn.ts";
 import { type Deps, depsFromEnv } from "./deps.ts";
+import { LIMIT, take } from "./limits.ts";
 import { Session } from "./token.ts";
 
 const Inbound = z.object({ type: z.literal("message"), text: z.string().min(1).max(4000) });
@@ -13,6 +14,13 @@ function parse(raw: string | ArrayBuffer) {
   } catch {
     return null;
   }
+}
+
+/** A refusal goes only to the socket that sent the message. */
+function refuse(ws: WebSocket, event: { type: string; code?: string }) {
+  try {
+    ws.send(JSON.stringify(event));
+  } catch {} // socket already closing
 }
 
 /**
@@ -27,6 +35,8 @@ export class ConversationDO extends DurableObject<Env> {
   // hibernation, which only happens when idle (no turn in flight), so nothing is dropped.
   private turn: Promise<void> = Promise.resolve();
   private deps?: Deps;
+  // Turns running or waiting. Reserved synchronously in webSocketMessage, released in a finally.
+  private inFlight = 0;
 
   async fetch(request: Request): Promise<Response> {
     if (request.headers.get("Upgrade") !== "websocket") {
@@ -42,7 +52,12 @@ export class ConversationDO extends DurableObject<Env> {
     if (role === "phone" && !session.demoPhone) return new Response("no persona", { status: 403 });
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [role]);
-    server.serializeAttachment({ conversationId, demoPhone: session.demoPhone });
+    server.serializeAttachment({
+      conversationId,
+      demoPhone: session.demoPhone,
+      ip: session.ip,
+      tenantId: session.tenantId,
+    });
     return new Response(null, {
       status: 101,
       webSocket: client,
@@ -52,22 +67,41 @@ export class ConversationDO extends DurableObject<Env> {
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     const msg = parse(raw);
-    if (!msg) {
+    // only the chat socket talks to the agent; the phone socket is receive-only
+    if (!msg || !this.ctx.getTags(ws).includes("chat")) {
       ws.send(JSON.stringify({ type: "error", error: "invalid message" }));
       return;
     }
-    const { conversationId } = ws.deserializeAttachment() as { conversationId: string };
+    const { conversationId, ip, tenantId } = ws.deserializeAttachment() as {
+      conversationId: string;
+      ip: string;
+      tenantId: string;
+    };
     this.deps ??= {
       ...depsFromEnv(this.env),
       emit: (event) => this.broadcast(event),
       waitUntil: (p) => this.ctx.waitUntil(p.catch((e) => console.error("background", e))),
     };
     const deps = this.deps;
+    // Cap: one running plus LIMIT.waitingTurns waiting. No await before the reservation.
+    if (this.inFlight > LIMIT.waitingTurns) return refuse(ws, { type: "error", code: "slow_down" });
+    this.inFlight++;
+    // Checks run inside the chain so turns keep their arrival order. A refused message
+    // stops at its check: it never reaches the next one, is never persisted, and gets no model call.
     this.turn = this.turn
-      .then(() => this.runTurn(deps, { conversationId, storage: this.ctx.storage }, msg.text))
+      .then(async () => {
+        if (!(await take(this.env, `ip:${ip}`, "turns", LIMIT.turnsPerIp)))
+          return refuse(ws, { type: "error", code: "slow_down" });
+        if (!(await take(this.env, `tenant:${tenantId}`, "turns", LIMIT.turnsPerTenant)))
+          return refuse(ws, { type: "busy" });
+        await this.runTurn(deps, { conversationId, storage: this.ctx.storage }, msg.text);
+      })
       .catch((e) => {
         console.error("turn failed", e);
         this.broadcast({ type: "error", error: "try again" });
+      })
+      .finally(() => {
+        this.inFlight--;
       });
     await this.turn;
   }

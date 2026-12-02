@@ -62,8 +62,13 @@ const create = (body: unknown, headers: Record<string, string> = {}, tenant = sl
   exports.default.fetch(
     new Request(`https://e/v1/${tenant}/conversations`, {
       method: "POST",
-      headers: { "content-type": "application/json", ...headers },
-      body: JSON.stringify(body),
+      // a fresh IP per call: creation is limited to 10/hour per IP
+      headers: {
+        "content-type": "application/json",
+        "cf-connecting-ip": `10.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`,
+        ...headers,
+      },
+      body: JSON.stringify({ turnstileToken: "t", ...(body as object) }),
     }),
   );
 
@@ -194,7 +199,7 @@ test("phone role without a persona is 403", async () => {
 
 test("an expired or altered token is 401", async () => {
   const { id, token } = await persona(fatima);
-  const claims = { id, ip: "x", demoPhone: ahmed.phone };
+  const claims = { id, ip: "x", tenantId: "x", demoPhone: ahmed.phone };
   const expired = await signSession(env.SESSION_SECRET, { ...claims, exp: Date.now() - 1000 });
   expect((await ws(id, expired)).status).toBe(401);
   // a valid signature over a different payload: swap in a payload with another phone

@@ -6,23 +6,16 @@ import { normalizePhone } from "./agent/otp.ts";
 import { depsFromEnv } from "./deps.ts";
 import { missingEnv } from "./env.ts";
 import { indexSource } from "./knowledge/ingest.ts";
+import { LIMIT, take } from "./limits.ts";
 import { hmac, SESSION_TTL_MS, signSession, verifySession } from "./token.ts";
+import { verifyTurnstile } from "./turnstile.ts";
+import { ipKey } from "./util.ts";
 
 export { ConversationDO } from "./conversation-do.ts";
+export { LimitsDO } from "./limits.ts";
 
 const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const enc = (s: string) => new TextEncoder().encode(s);
-
-/** IPv6 is cut to its /64 so one visitor can't mint addresses to dodge a per-IP limit. */
-function ipKey(ip: string | undefined) {
-  if (!ip) return "local";
-  if (!ip.includes(":")) return ip;
-  const [head = "", tail = ""] = ip.split("::");
-  const h = head ? head.split(":") : [];
-  const t = tail ? tail.split(":") : [];
-  const groups = ip.includes("::") ? [...h, ...Array(8 - h.length - t.length).fill("0"), ...t] : h;
-  return groups.slice(0, 4).join(":");
-}
 
 const safeEqual = (a: string, b: string) => {
   const x = enc(a);
@@ -34,6 +27,7 @@ const CreateConversation = z.object({
   channel: z.literal("web"),
   configVersionId: z.string().min(1).max(64).optional(),
   personaId: z.string().min(1).max(64).optional(),
+  turnstileToken: z.string().min(1).max(2048),
 });
 
 const app = new Hono<{ Bindings: Env }>();
@@ -57,6 +51,7 @@ app.get("/v1/:tenant", async (c) => {
     name: tenant.name,
     agentName: persona.name,
     disclosure: persona.disclosure,
+    turnstileSitekey: c.env.TURNSTILE_SITEKEY,
     personas: await scoped(db, tenant.id).demoPersonas(),
   });
 });
@@ -64,7 +59,16 @@ app.get("/v1/:tenant", async (c) => {
 app.post("/v1/:tenant/conversations", async (c) => {
   const body = CreateConversation.safeParse(await c.req.json().catch(() => null));
   if (!body.success) return c.json({ error: "invalid body" }, 400);
-  const { channel, configVersionId, personaId } = body.data;
+  const { channel, configVersionId, personaId, turnstileToken } = body.data;
+  const rawIp = c.req.header("cf-connecting-ip");
+  const ip = await hmac(c.env.SESSION_SECRET, ipKey(rawIp));
+  // Even a valid admin key doesn't skip these two checks.
+  if (!(await take(c.env, `ip:${ip}`, "conversations", LIMIT.conversationsPerIp)))
+    return c.json({ error: "too many requests" }, 429);
+  if (
+    !(await verifyTurnstile(c.env.TURNSTILE_SECRET, turnstileToken, rawIp, (u, i) => fetch(u, i)))
+  )
+    return c.json({ error: "verification failed" }, 403);
   const db = createDb(c.env);
   const tenant = await db.tenant.findUnique({
     where: { slug: c.req.param("tenant") },
@@ -87,11 +91,11 @@ app.post("/v1/:tenant/conversations", async (c) => {
     demoPhone = normalizePhone(persona.phone);
   }
   const { id } = await tdb.createConversation({ channel, configVersionId });
-  const secret = c.env.SESSION_SECRET;
-  const token = await signSession(secret, {
+  const token = await signSession(c.env.SESSION_SECRET, {
     id,
     exp: Date.now() + SESSION_TTL_MS,
-    ip: await hmac(secret, ipKey(c.req.header("cf-connecting-ip"))),
+    ip,
+    tenantId: tenant.id,
     demoPhone,
   });
   return c.json({ id, token }, 201);

@@ -5,6 +5,7 @@ export const Session = z.object({
   id: z.string(),
   exp: z.number(),
   ip: z.string(),
+  tenantId: z.string(),
   demoPhone: z.string().optional(),
 });
 export type Session = z.infer<typeof Session>;

@@ -6,6 +6,8 @@ const REQUIRED = [
   "TELCO_API_KEY",
   "SESSION_SECRET",
   "ADMIN_KEY",
+  "TURNSTILE_SECRET",
+  "TURNSTILE_SITEKEY",
 ] as const;
 
 /** Names of required env vars that are unset or empty. */
