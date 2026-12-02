@@ -6,6 +6,12 @@
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   "dev": { "port": 8787 },
+  // apps/web builds into ./public
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/v1/*", "/conversations/*", "/health"]
+  },
   // Workers AI always runs remotely (even in `wrangler dev`); free plan: 10K neurons/day
   "ai": { "binding": "AI", "remote": true },
   "triggers": { "crons": ["*/5 * * * *", "0 22 * * *"] },

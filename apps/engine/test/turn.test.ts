@@ -111,7 +111,7 @@ afterAll(async () => {
 
 test("answers with citations from knowledge", async () => {
   const conv = await newConversation();
-  const main = new MockLanguageModelV4({ doStream: say("Roaming is 5 AED a day [c1].") });
+  const main = new MockLanguageModelV4({ doStream: say("Roaming is 5 AED a day [Source: c1].") });
   const { deps, events, flush } = fakeDeps({
     guard: guard(),
     small: new MockLanguageModelV4({ doGenerate: route(true) }),
@@ -137,10 +137,10 @@ test("an Arabic reply never carries Arabic-Indic digits", async () => {
   const { deps, events } = fakeDeps({
     guard: guard(),
     small: new MockLanguageModelV4({ doGenerate: route(false) }),
-    main: new MockLanguageModelV4({ doStream: say("رصيدك ١٬٤١٢٫٥٠ درهم") }),
+    main: new MockLanguageModelV4({ doStream: say("رصيدك ١٬٤١٢٫٥٠ درهم") }),
   });
   await runTurn(deps, await newConversation(), "كم رصيدي؟");
-  expect(events.slice(1).map((e) => e.text)).toEqual(Array(2).fill("رصيدك 1,412.50 درهم"));
+  expect(events.slice(1).map((e) => e.text)).toEqual(Array(2).fill("رصيدك 1,412.50 درهم"));
 });
 
 test("hands off and then stays silent", async () => {

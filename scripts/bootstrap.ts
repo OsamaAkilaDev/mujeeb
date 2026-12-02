@@ -270,8 +270,14 @@ await publishConfig(wadi.id, wadiConfig);
 // Knowledge docs -> pending Sources; the engine's cron sweep indexes them. Changed content re-queues.
 for (const file of readdirSync("scripts/knowledge").filter((f) => f.endsWith(".md"))) {
   const content = readFileSync(`scripts/knowledge/${file}`, "utf8");
-  const title = file.replace(/\.md$/, "");
-  const existing = await db.source.findFirst({ where: { tenantId: rimal.id, title } });
+  // visitors see the title on source cards; sources seeded earlier were titled by file name
+  const slug = file.replace(/\.md$/, "");
+  const title = content.match(/^# (.+)$/m)?.[1]?.trim() ?? slug;
+  const existing = await db.source.findFirst({
+    where: { tenantId: rimal.id, title: { in: [title, slug] } },
+  });
+  if (existing && existing.title !== title)
+    await db.source.update({ where: { id: existing.id }, data: { title } });
   if (!existing) {
     await db.source.create({ data: { tenantId: rimal.id, kind: "faq", title, content } });
   } else if (existing.content !== content) {

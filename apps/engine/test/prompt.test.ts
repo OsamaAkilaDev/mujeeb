@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { rimalConfig } from "../../../scripts/configs.ts";
 import { parseConfig } from "../src/agent/config.ts";
-import { citations, systemPrompt } from "../src/agent/prompt.ts";
+import { citations, markers, systemPrompt } from "../src/agent/prompt.ts";
 
 const config = parseConfig(rimalConfig);
 const ctx = {
@@ -26,13 +26,19 @@ test("blocked topic canned reply is present", () => {
 
 test("citations resolve markers in order of first use, ignoring unknown", () => {
   const refs = [
-    { ref: "c1", id: "chunk-a", title: "A", content: "short" },
+    { ref: "c1", id: "chunk-a", title: "A", content: "## Fees\n**short**" },
     { ref: "c2", id: "chunk-b", title: "B", content: `${"x".repeat(159)}😀y` },
   ];
   expect(citations("نعم [c2] و [c1] و [c2] [c9]", refs)).toEqual([
     { ref: "c2", chunkId: "chunk-b", title: "B", snippet: `${"x".repeat(159)}😀` },
-    { ref: "c1", chunkId: "chunk-a", title: "A", snippet: "short" },
+    { ref: "c1", chunkId: "chunk-a", title: "A", snippet: "Fees\nshort" },
   ]);
+});
+
+test("loosely written markers become plain ones", () => {
+  expect(markers("a [Reference: c1] b [c2, c3] c [c4] d [note]")).toBe(
+    "a [c1] b [c2][c3] c [c4] d [note]",
+  );
 });
 
 test("out-of-hours instruction follows Dubai time, incl. UTC day boundary and Fri 14:00 edge", () => {

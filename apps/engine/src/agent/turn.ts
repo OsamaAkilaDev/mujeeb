@@ -22,7 +22,7 @@ import {
 } from "../llm/router.ts";
 import { hasArabic, latinNumbers, redact } from "../util.ts";
 import { parseConfig } from "./config.ts";
-import { type Citation, citations, systemPrompt } from "./prompt.ts";
+import { type Citation, citations, markers, systemPrompt } from "./prompt.ts";
 
 const SAFE_REPLY = {
   en: "I can't help with that request.",
@@ -293,6 +293,7 @@ export async function runTurn(
     }
 
     // 7. Persist, then broadcast.
+    reply = markers(reply);
     await say("assistant", reply, { cites: citations(reply, ctx.refs ?? []) });
   } catch (e) {
     span({ kind: "llm", name: "turn_failed", ms: 0, data: { error: String(e).slice(0, 200) } });

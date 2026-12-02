@@ -10,8 +10,12 @@ export const sha256 = async (s: string) =>
 export const asciiDigits = (s: string) =>
   s.replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) & 0xf));
 
-/** Owner rule: Arabic text shows 0-9, never Arabic-Indic digits or their separators. */
-export const latinNumbers = (s: string) => asciiDigits(s).replaceAll("٫", ".").replaceAll("٬", ",");
+/**
+ * Owner rule: Arabic text shows 0-9, never Arabic-Indic digits or their separators.
+ * Narrow no-break spaces become ordinary ones: "AED 35" ran together in the chat font.
+ */
+export const latinNumbers = (s: string) =>
+  asciiDigits(s).replaceAll("٫", ".").replaceAll("٬", ",").replaceAll(" ", " ");
 
 /**
  * Rate-limit key for a caller's address. IPv4-mapped IPv6 is that IPv4; other IPv6 is cut to its

@@ -7,3 +7,7 @@ dist/
 .superpowers/
 *.log
 worker-configuration.d.ts
+
+# web build output (served by the engine)
+apps/engine/public/*
+!apps/engine/public/.gitkeep
