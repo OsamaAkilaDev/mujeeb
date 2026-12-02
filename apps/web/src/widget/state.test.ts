@@ -108,6 +108,21 @@ test("only dates, ranges and phones are isolated, whole; numbers stuck to Latin 
   ).toEqual([]);
 });
 
+test("a Latin word after a space doesn't stop isolation, and neighbours stay separate", () => {
+  const isolated = (s: string) => numbers(s).filter((_, i) => i % 2);
+  expect(isolated("من 10-20 GB على +971 50 123 4567 WhatsApp")).toEqual([
+    "10-20",
+    "+971 50 123 4567",
+  ]);
+  expect(isolated("050 123 4567, 050 765 4321 ثم 050 111 2233 10:30")).toEqual([
+    "050 123 4567",
+    "050 765 4321",
+    "050 111 2233",
+    "10:30",
+  ]);
+  expect(isolated("5 10 20 30 40 50 60 و 2026 1500")).toEqual([]);
+});
+
 test("a hostile message can't freeze the page", () => {
   const t0 = performance.now();
   for (const s of ["1-", "01-", "1 ", "+1 ", "1.-"]) numbers(`${s.repeat(4000 / s.length)}G`);
@@ -119,6 +134,7 @@ test("a message can't stay pending: failed history and relayed refusals settle i
   expect(reduce(s, { type: "error", code: "try_again", history: "failed" })).toMatchObject({
     pending: null,
     unsent: "B",
+    thinking: false,
   });
   expect(reduce(s, { type: "busy", nonce: "n1", relayed: true })).toMatchObject({
     unsent: "B",

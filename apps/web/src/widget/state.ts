@@ -114,9 +114,10 @@ export function reduce(s: State, a: Action): State {
         busy: a.type === "busy",
         error: a.type === "error" ? a.code : null,
       };
+      const idle = a.relayed || (a.type === "error" && a.history === "failed");
       return own
         ? // refused before it was saved: the text goes back to the composer, other turns go on
-          { ...next, pending: null, unsent: p.text }
+          { ...next, pending: null, unsent: p.text, ...(idle && { draft: "", thinking: false }) }
         : { ...next, draft: "", thinking: false };
     }
     case "taken":
@@ -160,19 +161,20 @@ export function numbers(s: string): string[] {
     out.push(s.slice(from, at), s.slice(at, at + len));
     from = at + len;
   };
-  for (const m of s.matchAll(/\+?\d[\d.,:/-]*(?:[ \u00a0]\d[\d.,:/-]*)*/g)) {
-    const run = m[0].replace(/[.,:/-]$/, "");
+  // "." "," ":" "/" belong to a number only when a digit follows
+  for (const m of s.matchAll(/\+?\d(?:[\d-]|[.,:/](?=\d))*(?:[  ]\d(?:[\d-]|[.,:/](?=\d))*)*/g)) {
+    const run = m[0].replace(/-+$/, "");
     if (LATIN.test(s.slice(Math.max(0, m.index - 2), m.index))) continue;
-    if (LATIN.test(s.slice(m.index + run.length, m.index + run.length + 2).trim()[0] ?? ""))
+    if (/^[.,:/-]?\p{Script=Latin}/u.test(s.slice(m.index + run.length, m.index + run.length + 2)))
       continue;
-    const count = run.replace(/\D/g, "").length;
-    const phone = /^\+|[ \u00a0]/.test(run) && count >= 7 && count <= 15 && !/[.,:/]/.test(run);
-    if (phone) {
-      isolate(m.index, run.length);
-      continue;
-    }
-    for (const part of run.matchAll(/[^ \u00a0]+/g))
-      if (/\d[-/:]\d/.test(part[0])) isolate(m.index + part.index, part[0].length);
+    // a UAE or international phone: its groups stay together
+    const phone = run.match(/^(?:\+|0|971|800|600)[\d-]*(?:[  ][\d-]+(?![\d.,:/-]))*/)?.[0] ?? "";
+    const count = phone.replace(/\D/g, "").length;
+    const isPhone = /^\+|[  ]/.test(phone) && count >= 7 && count <= 15;
+    if (isPhone) isolate(m.index, phone.length);
+    const rest = isPhone ? phone.length : 0;
+    for (const part of run.slice(rest).matchAll(/[^  ]+/g))
+      if (/\d[-/:]\d/.test(part[0])) isolate(m.index + rest + part.index, part[0].length);
   }
   return [...out, s.slice(from)];
 }
