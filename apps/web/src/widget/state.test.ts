@@ -1,66 +1,80 @@
 import { expect, test } from "vitest";
-import { type Action, digits, initial, numbers, parts, reduce } from "./state.ts";
+import { type Action, digits, initial, type Message, numbers, parts, reduce } from "./state.ts";
 
 const run = (...actions: Action[]) => actions.reduce(reduce, initial);
-const customer = { type: "message", id: "1", role: "customer", text: "hi", citations: [] } as const;
-const reply = {
-  type: "message",
-  id: "2",
-  role: "assistant",
-  text: "Hello",
-  citations: [],
-} as const;
+const msg = (id: string, role: Message["role"], text: string, nonce?: string) =>
+  ({ type: "message", id, role, text, citations: [], nonce }) as const;
+const sent = (text: string, nonce = "n1") => ({ type: "sent", text, nonce }) as const;
+const history = (messages: Message[], extra = {}) =>
+  ({
+    type: "history",
+    status: "bot",
+    messages,
+    running: false,
+    waiting: [],
+    saved: [],
+    ...extra,
+  }) as const;
+const hi = msg("1", "customer", "hi", "n1");
+const hello = msg("2", "assistant", "Hello");
 
 test("deltas build one draft and the final message replaces it", () => {
-  const mid = run(
-    { type: "sent", text: "hi" },
-    customer,
-    { type: "delta", text: "Hel" },
-    { type: "delta", text: "lo" },
-  );
+  const mid = run(sent("hi"), hi, { type: "delta", text: "Hel" }, { type: "delta", text: "lo" });
   expect(mid).toMatchObject({ pending: null, draft: "Hello" });
-  const end = reduce(mid, reply);
-  expect(end.draft).toBe("");
-  expect(end.messages.map((m) => m.text)).toEqual(["hi", "Hello"]);
-  expect(reduce(end, reply).messages).toHaveLength(2); // same id twice
+  const end = reduce(mid, hello);
+  expect(end).toMatchObject({ draft: "", thinking: false });
+  expect(reduce(end, hello).messages.map((m) => m.text)).toEqual(["hi", "Hello"]);
 });
 
-test("history after a reconnect replaces everything, with no duplicates", () => {
-  const s = run(
-    { type: "sent", text: "hi" },
-    customer,
-    { type: "delta", text: "Hel" },
-    {
-      type: "history",
-      status: "bot",
-      messages: [customer, reply],
-    },
-  );
-  expect(s).toMatchObject({ draft: "", pending: null, unsent: null });
-  expect(s.messages.map((m) => m.id)).toEqual(["1", "2"]);
-});
-
-test("a message lost in a dropped connection comes back as unsent text", () => {
-  const s = run({ type: "sent", text: "hi" }, { type: "history", status: "bot", messages: [] });
-  expect(s).toMatchObject({ pending: null, unsent: "hi" });
-});
-
-test("busy gives the text back; a key rejected after saving does not", () => {
-  expect(run({ type: "sent", text: "hi" }, { type: "busy" })).toMatchObject({
-    busy: true,
-    pending: null,
-    unsent: "hi",
+test("history replaces everything, and only says a reply is coming while a turn runs", () => {
+  const s = run(sent("hi"), hi, { type: "delta", text: "Hel" });
+  expect(reduce(s, history([hi, hello]))).toMatchObject({
+    draft: "",
+    unsent: null,
+    thinking: false,
   });
-  const s = run(
-    { type: "sent", text: "hi" },
-    customer,
-    { type: "delta", text: "He" },
-    {
-      type: "error",
-      code: "key_rejected",
-    },
+  expect(reduce(s, history([hi])).thinking).toBe(false); // the turn died with the engine
+  expect(reduce(s, history([hi], { running: true })).thinking).toBe(true);
+});
+
+test("after a reconnect a message is kept, dropped or given back by what became of it", () => {
+  const before = run(history([msg("0", "customer", "yes"), hello]), sent("yes"));
+  // same text as an earlier message, but this one never arrived
+  expect(reduce(before, history(before.messages))).toMatchObject({ pending: null, unsent: "yes" });
+  expect(reduce(before, history(before.messages, { waiting: ["n1"] })).pending?.text).toBe("yes");
+  expect(reduce(before, history(before.messages, { saved: ["n1"] }))).toMatchObject({
+    pending: null,
+    unsent: null,
+  });
+  // engine restarted and forgot the nonce: a new row with the text means it was saved
+  expect(reduce(before, history([...before.messages, msg("9", "customer", "yes")])).unsent).toBe(
+    null,
   );
-  expect(s).toMatchObject({ unsent: null, draft: "", error: "key_rejected" });
+});
+
+test("events of other messages never settle this one", () => {
+  const s = run(msg("1", "customer", "A", "other"), sent("B"), {
+    type: "error",
+    code: "try_again",
+    nonce: "other",
+  });
+  expect(s).toMatchObject({ pending: { text: "B" }, unsent: null, error: "try_again" });
+  expect(reduce(s, msg("3", "customer", "C", "tab2")).pending?.text).toBe("B");
+});
+
+test("a refusal gives the text back and leaves another reply streaming", () => {
+  const s = run(msg("1", "customer", "A", "x"), { type: "delta", text: "He" }, sent("B"), {
+    type: "busy",
+    nonce: "n1",
+  });
+  expect(s).toMatchObject({ busy: true, pending: null, unsent: "B", draft: "He", thinking: true });
+  const saved = run(
+    sent("hi"),
+    hi,
+    { type: "delta", text: "He" },
+    { type: "error", code: "key_rejected", nonce: "n1" },
+  );
+  expect(saved).toMatchObject({ unsent: null, draft: "", thinking: false, error: "key_rejected" });
 });
 
 test("markers become numbered sources; half-streamed ones stay hidden", () => {
@@ -69,13 +83,19 @@ test("markers become numbered sources; half-streamed ones stay hidden", () => {
   expect(parts("Yes [c", [])).toEqual(["Yes "]);
 });
 
-test("typed Arabic-Indic digits become 0-9, and dates are isolated so RTL can't reverse them", () => {
-  expect(digits("رمزي ٣٦٣۷۸۸")).toBe("رمزي 363788");
-  expect(numbers("فترة 2026-11 بمبلغ 206.25.")).toEqual([
-    "فترة ",
+test("typed Arabic-Indic numbers become 0-9", () => {
+  expect(digits("رمزي ٣٦٣۷۸۸ ومبلغ ١٬٤١٢٫٥٠")).toBe("رمزي 363788 ومبلغ 1,412.50");
+});
+
+test("only dates, ranges and phones are isolated; numbers stuck to Latin words are not", () => {
+  const isolated = (s: string) => numbers(s).filter((_, i) => i % 2);
+  expect(isolated("فترة 2026-11 الساعة 10:30 ورقم +971 50 123 4567 أو 050 123 4567")).toEqual([
     "2026-11",
-    " بمبلغ ",
-    "206.25",
-    ".",
+    "10:30",
+    "+971 50 123 4567",
+    "050 123 4567",
   ]);
+  expect(
+    isolated("باقة 5G وجهاز S24 و iPhone 15 وتذكرة TKT-1024 بمبلغ AED 35 أو 206.25 درهم"),
+  ).toEqual([]);
 });

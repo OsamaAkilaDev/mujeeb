@@ -27,7 +27,7 @@ type Info = {
   turnstileSitekey: string;
 };
 
-/** Numbers, dates and phones are isolated, or RTL text would reorder "2026-11". */
+/** Dates and spaced phones are isolated, or RTL text would reorder "2026-11". */
 const Text = ({ children }: { children: string }) =>
   numbers(children).map((p, i) =>
     i % 2 ? (
@@ -49,7 +49,7 @@ function Bubble({ m, lang }: { m: Message; lang: Lang }) {
     <li className={mine ? "msg me" : "msg"}>
       {mine && <span className="sr">{t.you}: </span>}
       <p dir={/\p{L}/u.test(m.text) ? "auto" : undefined}>
-        {parts(m.text, m.citations).map((p, i) =>
+        {(mine ? [m.text] : parts(m.text, m.citations)).map((p, i) =>
           typeof p === "string" ? (
             // biome-ignore lint/suspicious/noArrayIndexKey: the parts of a saved message never reorder
             <Text key={i}>{p}</Text>
@@ -88,81 +88,94 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
   const storeKey = `mujeeb:${tenant}:${personaId ?? ""}`;
   const [s, dispatch] = useReducer(reduce, initial);
   const [info, setInfo] = useState<Info>();
-  const [online, setOnline] = useState(true);
+  // ready = the history arrived, so a message sent now can't be mistaken for a lost one
+  const [link, setLink] = useState<"none" | "connecting" | "ready" | "lost">("none");
   const [shown, setShown] = useState(!!o.target);
   const [text, setText] = useState("");
-  const [starting, setStarting] = useState(false);
+  const [starting, setStarting] = useState<false | "quiet" | "check">(false);
   const socket = useRef<ReturnType<typeof connect>>(undefined);
-  const first = useRef<string>(undefined);
+  const gone = useRef(false);
   const log = useRef<HTMLOListElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const launcher = useRef<HTMLButtonElement>(null);
+  const toggled = useRef(false);
   const cb = useRef(o);
   cb.current = o;
 
-  const payload = useCallback(
-    (text: string) => ({
-      type: "message",
-      text,
-      ...(control.key ? { groqKey: control.key } : {}),
-    }),
+  const post = useCallback(
+    (text: string, nonce: string = crypto.randomUUID()) => {
+      const groqKey = control.key ? { groqKey: control.key } : {};
+      if (!socket.current?.send({ type: "message", text, nonce, ...groqKey })) return false;
+      dispatch({ type: "sent", text, nonce });
+      return true;
+    },
     [control],
   );
 
-  const drop = useCallback(() => {
-    socket.current?.close();
-    socket.current = undefined;
-    try {
-      sessionStorage.removeItem(storeKey);
-    } catch {}
-    dispatch({ type: "reset" });
-    setOnline(true);
-    cb.current.onSession?.(null);
-  }, [storeKey]);
-
-  const join = useCallback(
-    (session: Session) => {
-      cb.current.onSession?.(session);
-      const sock = connect(session, "chat", {
-        online: setOnline,
-        expired: drop,
-        event(e) {
-          dispatch(e);
-          // the first message waits for the (empty) history, so it can't be mistaken for a lost one
-          if (e.type === "history" && first.current !== undefined) {
-            const text = first.current;
-            first.current = undefined;
-            dispatch({ type: "sent", text });
-            sock.send(payload(text));
-          }
-        },
-      });
-      socket.current = sock;
+  const drop = useCallback(
+    (error?: "expired") => {
+      socket.current?.close();
+      socket.current = undefined;
+      try {
+        sessionStorage.removeItem(storeKey);
+      } catch {}
+      dispatch({ type: "reset", error });
+      setLink("none");
+      cb.current.onSession?.(null);
     },
-    [drop, payload],
+    [storeKey],
   );
 
+  const join = useCallback(
+    (session: Session, opening?: { text: string; nonce: string }) => {
+      cb.current.onSession?.(session);
+      let first = opening;
+      setLink("connecting");
+      socket.current = connect(session, "chat", {
+        online: (up) => setLink(up ? "connecting" : "lost"),
+        expired: () => drop("expired"),
+        event(e) {
+          // the history, or the error that replaces it, is always the first event
+          setLink("ready");
+          if (!first) return dispatch(e);
+          // a new chat: its history is empty and knows nothing of the message still on screen
+          const { text, nonce } = first;
+          if (post(text, nonce)) first = undefined;
+        },
+      });
+    },
+    [drop, post],
+  );
+
+  const loadInfo = useCallback(async () => {
+    const r = await fetch(`/v1/${tenant}`);
+    if (!r.ok) throw new Error(String(r.status));
+    const info: Info = await r.json();
+    if (!gone.current) setInfo(info);
+    return info;
+  }, [tenant]);
+
   useEffect(() => {
-    fetch(`/v1/${tenant}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then(setInfo)
-      .catch(() => dispatch({ type: "error", code: "start_failed" }));
+    gone.current = false;
+    loadInfo().catch(() => {}); // send() tries again
     try {
       const saved: Session | null = JSON.parse(sessionStorage.getItem(storeKey) ?? "null");
       if (saved && !expired(saved.token)) join(saved);
     } catch {}
     return () => {
+      gone.current = true;
       socket.current?.close();
       socket.current = undefined;
     };
-  }, [tenant, storeKey, join]);
+  }, [storeKey, join, loadInfo]);
 
   useEffect(() => cb.current.onBusy?.(s.busy), [s.busy]);
 
-  // text the server never saved goes back into the composer
+  // text the server never saved goes back into the composer, before anything typed since
   useEffect(() => {
     if (s.unsent === null) return;
     const back = s.unsent;
-    setText((now) => now || back);
+    setText((now) => (now && now !== back ? `${back}\n${now}` : back));
     dispatch({ type: "taken" });
   }, [s.unsent]);
 
@@ -171,35 +184,48 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
     log.current?.scrollTo({ top: log.current.scrollHeight });
   }, [s.messages, s.draft, s.pending, s.thinking, s.error, shown]);
 
+  useEffect(() => {
+    if (toggled.current) (shown ? input : launcher).current?.focus();
+    toggled.current = false;
+  }, [shown]);
+  const toggle = (to: boolean) => {
+    toggled.current = true;
+    setShown(to);
+  };
+
+  const canSend = !s.pending && !starting && (link === "ready" || link === "none");
+
   async function send(raw: string) {
     const text = digits(raw.trim().slice(0, 4000));
-    if (!text || s.pending !== null || starting) return;
+    if (!text || !canSend) return;
     if (socket.current) {
-      if (!socket.current.send(payload(text))) return; // offline: the text stays in the composer
-      dispatch({ type: "sent", text });
-      return setText("");
+      if (post(text)) setText("");
+      return;
     }
-    if (!info) return;
-    setStarting(true);
+    const nonce = crypto.randomUUID();
+    setStarting("quiet");
     setText("");
-    dispatch({ type: "sent", text });
+    dispatch({ type: "sent", text, nonce });
     try {
-      const token = await turnstileToken(box, info.turnstileSitekey, lang);
+      const { turnstileSitekey } = info ?? (await loadInfo());
+      if (gone.current) return;
+      const token = await turnstileToken(box, turnstileSitekey, lang, () => setStarting("check"));
+      if (gone.current) return;
       const r = await fetch(`/v1/${tenant}/conversations`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ channel: "web", personaId, turnstileToken: token }),
       });
-      if (r.status === 429) return dispatch({ type: "error", code: "slow_down" });
+      if (r.status === 429) return dispatch({ type: "error", code: "too_many_chats", nonce });
       if (!r.ok) throw new Error(String(r.status));
       const session: Session = await r.json();
+      if (gone.current) return;
       try {
         sessionStorage.setItem(storeKey, JSON.stringify(session));
       } catch {}
-      first.current = text;
-      join(session);
+      join(session, { text, nonce });
     } catch {
-      dispatch({ type: "error", code: "start_failed" });
+      dispatch({ type: "error", code: "start_failed", nonce });
     } finally {
       setStarting(false);
     }
@@ -215,60 +241,69 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
 
   if (!shown)
     return (
-      <button type="button" className="launch" aria-label={t.open} onClick={() => setShown(true)}>
+      <button
+        ref={launcher}
+        type="button"
+        className="launch"
+        aria-label={t.open}
+        onClick={() => toggle(true)}
+      >
         <ChatCircleDotsIcon aria-hidden />
       </button>
     );
 
-  const last = s.messages.at(-1);
-  const notice = s.busy ? t.busy : s.error ? t.errors[s.error] : online ? "" : t.offline;
+  const notice =
+    starting === "check"
+      ? t.check
+      : s.busy
+        ? t.busy
+        : s.error
+          ? t.errors[s.error]
+          : link === "lost"
+            ? t.offline
+            : link === "connecting" && !s.pending
+              ? t.connecting
+              : "";
   return (
     <section
       className={o.target ? "chat" : "chat float"}
-      dir={lang === "ar" ? "rtl" : "ltr"}
-      lang={lang}
       aria-label={info?.agentName[lang] ?? t.ai}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !o.target) toggle(false);
+      }}
     >
       <header>
         <span className="ripple" aria-hidden />
         <div>
-          <b>{info?.agentName[lang] ?? " "}</b>
-          <small>{s.status === "bot" ? t.ai : t.human}</small>
+          <b>{info?.agentName[lang] ?? "\u00a0"}</b>
+          <small>{s.status === "bot" ? t.ai : t[s.status]}</small>
         </div>
-        {s.messages.length > 0 && (
+        {link !== "none" && (
           <button
             type="button"
             className="icon"
             aria-label={t.restart}
             title={t.restart}
-            onClick={drop}
+            onClick={() => {
+              drop();
+              input.current?.focus();
+            }}
           >
             <ArrowCounterClockwiseIcon aria-hidden />
           </button>
         )}
         {!o.target && (
-          <button
-            type="button"
-            className="icon"
-            aria-label={t.close}
-            onClick={() => setShown(false)}
-          >
+          <button type="button" className="icon" aria-label={t.close} onClick={() => toggle(false)}>
             <XIcon aria-hidden />
           </button>
         )}
       </header>
-      <ol className="log" ref={log} tabIndex={-1}>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll area must be reachable by keyboard */}
+      <ol className="log" ref={log} tabIndex={0} aria-label={t.log}>
         {info && <li className="msg disclosure">{info.disclosure[lang]}</li>}
         {s.messages.map((m) => (
           <Bubble key={m.id} m={m} lang={lang} />
         ))}
-        {s.pending !== null && (
-          <li className="msg me pending">
-            <p dir={/\p{L}/u.test(s.pending) ? "auto" : undefined}>
-              <Text>{s.pending}</Text>
-            </p>
-          </li>
-        )}
         {s.draft && (
           <li className="msg" aria-hidden>
             <p dir="auto">
@@ -276,7 +311,14 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
             </p>
           </li>
         )}
-        {s.thinking && !s.draft && (
+        {s.pending && (
+          <li className="msg me pending">
+            <p dir={/\p{L}/u.test(s.pending.text) ? "auto" : undefined}>
+              <Text>{s.pending.text}</Text>
+            </p>
+          </li>
+        )}
+        {(s.thinking || s.pending) && !s.draft && starting !== "check" && s.status === "bot" && (
           <li className="typing">
             <i />
             <i />
@@ -284,12 +326,14 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
             <span className="sr">{t.typing}</span>
           </li>
         )}
-        {s.status !== "bot" && <li className="handed">{t.handed}</li>}
+        {(s.status === "waiting_human" || s.status === "human") && (
+          <li className="handed">{t.handed}</li>
+        )}
       </ol>
-      {/* announced once per finished reply, never per token */}
-      <p className="sr" aria-live="polite">
-        {last && last.role !== "customer" ? last.text.replace(/\[c\d+\]/g, "") : ""}
-      </p>
+      {/* each finished reply is announced once: never per token, never from history */}
+      <div className="sr" aria-live="polite">
+        {s.news && <p key={s.news.id}>{s.news.text.replace(/\[c\d+\]/g, "")}</p>}
+      </div>
       <footer>
         <slot name="turnstile" />
         <p className="notice" role="status">
@@ -315,7 +359,7 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
             type="submit"
             className="send"
             aria-label={t.send}
-            disabled={!text.trim() || s.pending !== null || starting || !online}
+            disabled={!text.trim() || !canSend}
           >
             <PaperPlaneRightIcon aria-hidden />
           </button>

@@ -4,7 +4,12 @@ export type Lang = "ar" | "en";
 
 const en = {
   ai: "AI assistant",
-  human: "Waiting for a person",
+  waiting_human: "Waiting for a person",
+  human: "With a person",
+  closed: "Chat closed",
+  log: "Messages",
+  connecting: "Connecting…",
+  check: "Complete the check below to start.",
   placeholder: "Write a message",
   send: "Send",
   restart: "Start a new chat",
@@ -21,13 +26,20 @@ const en = {
     slow_down: "That was a lot at once. Wait a minute, then send it again.",
     key_rejected: "Groq didn’t accept that key. Check it and try again.",
     invalid_message: "That message couldn’t be sent.",
-    start_failed: "The chat couldn’t start. Please try again in a moment.",
+    start_failed: "The chat couldn’t start. Please send your message again.",
+    too_many_chats: "You’ve started a lot of chats. Try again in an hour.",
+    expired: "That chat ended. Send a message to start a new one.",
   } satisfies Record<ErrorCode, string>,
 };
 
 const ar: typeof en = {
   ai: "مساعد ذكاء اصطناعي",
-  human: "بانتظار موظف",
+  waiting_human: "بانتظار موظف",
+  human: "مع موظف",
+  closed: "المحادثة مغلقة",
+  log: "الرسائل",
+  connecting: "جارٍ الاتصال…",
+  check: "أكمل التحقق أدناه للبدء.",
   placeholder: "اكتب رسالتك",
   send: "إرسال",
   restart: "بدء محادثة جديدة",
@@ -44,7 +56,9 @@ const ar: typeof en = {
     slow_down: "رسائل كثيرة في وقت قصير. انتظر دقيقة ثم أرسلها مرة أخرى.",
     key_rejected: "لم يقبل Groq هذا المفتاح. تأكد منه وحاول مرة أخرى.",
     invalid_message: "تعذّر إرسال هذه الرسالة.",
-    start_failed: "تعذّر بدء المحادثة. حاول مرة أخرى بعد قليل.",
+    start_failed: "تعذّر بدء المحادثة. أرسل رسالتك مرة أخرى.",
+    too_many_chats: "بدأت محادثات كثيرة. حاول مرة أخرى بعد ساعة.",
+    expired: "انتهت تلك المحادثة. أرسل رسالة لبدء محادثة جديدة.",
   },
 };
 

@@ -1,5 +1,8 @@
 /* Design A, "Signal": docs/design/1b-direction.md */
 :host {
+  /* page styles such as text-align or letter-spacing must not leak in */
+  all: initial;
+  display: block;
   --bg: oklch(0.955 0.008 165);
   --surface: oklch(0.99 0.003 165);
   --sunken: oklch(0.925 0.011 165);

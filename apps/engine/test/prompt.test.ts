@@ -36,8 +36,8 @@ test("citations resolve markers in order of first use, ignoring unknown", () => 
 });
 
 test("loosely written markers become plain ones", () => {
-  expect(markers("a [Reference: c1] b [c2, c3] c [c4] d [note]")).toBe(
-    "a [c1] b [c2][c3] c [c4] d [note]",
+  expect(markers("a [Reference: c1] b [c2, C3] c 【c4】 d [note] e [Apt c12]")).toBe(
+    "a [c1] b [c2][c3] c [c4] d [note] e [Apt c12]",
   );
 });
 

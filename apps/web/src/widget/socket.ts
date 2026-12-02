@@ -26,6 +26,12 @@ export function connect(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let tries = 0;
   let closed = false;
+  // A token the server refuses looks like any failed connection. If the server itself is up, give up.
+  const refused = async () =>
+    tries >= 5 &&
+    (await fetch("/health")
+      .then((r) => r.ok)
+      .catch(() => false));
   const open = () => {
     if (expired(token)) return on.expired?.();
     const url = `${location.origin.replace(/^http/, "ws")}/conversations/${id}/ws?role=${role}`;
@@ -35,9 +41,11 @@ export function connect(
       on.online?.(true);
     };
     ws.onmessage = (m) => on.event(JSON.parse(String(m.data)));
-    ws.onclose = () => {
+    ws.onclose = async () => {
       if (closed) return;
       on.online?.(false);
+      if ((await refused()) && !closed) return on.expired?.();
+      if (closed) return;
       timer = setTimeout(open, Math.min(30_000, 1000 * 2 ** tries++));
     };
   };

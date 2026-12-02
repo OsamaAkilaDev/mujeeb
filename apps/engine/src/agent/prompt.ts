@@ -112,10 +112,11 @@ export function systemPrompt(config: AgentConfig, ctx: PromptCtx): string {
 export type Ref = { ref: string; id: string; title: string; content: string };
 export type Citation = { ref: string; chunkId: string; title: string; snippet: string };
 
-/** Models sometimes write "[Reference: c1]" or "[c1, c2]"; the widget only knows "[c1]". */
+/** Models sometimes write "[Reference: c1]", "[c1, c2]" or "【c1】"; the widget only knows "[c1]". */
 export const markers = (text: string) =>
-  text.replace(/\[([^\][\n]*\bc\d+\b[^\][\n]*)\]/g, (_, inner: string) =>
-    (inner.match(/\bc\d+\b/g) ?? []).map((r) => `[${r}]`).join(""),
+  text.replace(
+    /[[【]\s*(?:[^\][【】\n:]{1,20}:\s*)?(c\d+(?:[\s,،;]+c\d+)*)\s*[\]】]/gi,
+    (_, refs: string) => (refs.toLowerCase().match(/c\d+/g) ?? []).map((r) => `[${r}]`).join(""),
   );
 
 /** Sources for the [cN] markers in a reply, unique, in order of first appearance; unknown refs ignored. */

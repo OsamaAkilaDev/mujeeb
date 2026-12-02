@@ -16,6 +16,8 @@ const Inbound = z.object({
     .max(4000)
     // a key pasted into the chat box must not be saved or reach a model
     .transform((t) => t.replace(GROQ_KEYS, "[groq_key]")),
+  /** The client's id for this message: echoed on its events, so the client knows what became of it. */
+  nonce: z.string().max(40).optional(),
   groqKey: z.unknown().optional(), // checked on its own, so a malformed key gets its own answer
 });
 const GroqKey = z
@@ -65,6 +67,9 @@ export class ConversationDO extends DurableObject<Env> {
   private inFlight = 0;
   // limit key -> when its current window ends, for windows a check found full (in memory only)
   private full = new Map<string, number>();
+  // nonces of messages not finished yet, and of recent ones that reached the database
+  private waiting = new Set<string>();
+  private saved = new Set<string>();
   private joining = new Map<WebSocket, Joining>();
   // a reply is part-way through streaming
   private streaming = false;
@@ -117,6 +122,12 @@ export class ConversationDO extends DurableObject<Env> {
     j.queue = null;
     j.muted = this.streaming;
     for (const m of (first.messages ?? []) as { id: string }[]) j.seen.add(m.id);
+    if (first.type === "history")
+      Object.assign(first, {
+        running: this.inFlight > 0,
+        waiting: [...this.waiting],
+        saved: [...this.saved],
+      });
     for (const e of [first, ...queued])
       if (e.type !== "message" || !j.seen.has(e.id)) this.send(ws, e);
   }
@@ -155,7 +166,7 @@ export class ConversationDO extends DurableObject<Env> {
     if (!msg || !this.ctx.getTags(ws).includes("chat"))
       return this.send(ws, error("invalid_message"));
     const key = GroqKey.safeParse(msg.groqKey);
-    if (!key.success) return this.send(ws, error("key_rejected"));
+    if (!key.success) return this.send(ws, { ...error("key_rejected"), nonce: msg.nonce });
     const groqKey = key.data;
     const { conversationId, ip, tenantId } = ws.deserializeAttachment() as {
       conversationId: string;
@@ -163,21 +174,29 @@ export class ConversationDO extends DurableObject<Env> {
       tenantId: string;
     };
     // A visitor's own key lives in this call only, and that turn can reach no other key.
-    const deps: Deps = groqKey
-      ? {
-          ...this.getDeps(),
-          chain: (tier) => modelChain({ GROQ_API_KEY: "" }, tier, groqKey),
+    const { nonce } = msg;
+    const deps: Deps = {
+      ...this.getDeps(),
+      ...(groqKey && { chain: (tier) => modelChain({ GROQ_API_KEY: "" }, tier, groqKey) }),
+      emit: (e) => {
+        const own = e.type === "error" || (e.type === "message" && e.role === "customer");
+        if (own && nonce && e.type === "message") {
+          this.saved.add(nonce);
+          if (this.saved.size > 20) for (const old of this.saved) if (this.saved.delete(old)) break;
         }
-      : this.getDeps();
+        this.broadcast(own ? { ...e, nonce } : e);
+      },
+    };
     // Cap: one running plus LIMIT.waitingTurns waiting. No await before the reservation.
-    if (this.inFlight > LIMIT.waitingTurns) return this.send(ws, error("slow_down"));
+    if (this.inFlight > LIMIT.waitingTurns) return this.send(ws, { ...error("slow_down"), nonce });
     this.inFlight++;
+    if (nonce) this.waiting.add(nonce);
     // Checks run inside the chain so turns keep their arrival order. A refused message
     // stops at its check: it never reaches the next one, is never persisted, and gets no model call.
     this.turn = this.turn
       .then(async () => {
-        const slow = error("slow_down");
-        const busy = { type: "busy" };
+        const slow = { ...error("slow_down"), nonce };
+        const busy = { type: "busy", nonce };
         // The shared daily limits protect our keys. A turn on the visitor's own key has its own,
         // because it can still write to the database.
         const daily = groqKey
@@ -207,10 +226,11 @@ export class ConversationDO extends DurableObject<Env> {
       })
       .catch((e) => {
         console.error("turn failed", redact(e));
-        this.broadcast(error("try_again"));
+        this.broadcast({ ...error("try_again"), nonce });
       })
       .finally(() => {
         this.inFlight--;
+        if (nonce) this.waiting.delete(nonce);
       });
     await this.turn;
   }

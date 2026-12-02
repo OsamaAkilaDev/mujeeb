@@ -29,6 +29,8 @@ export function mount(o: Options) {
   style.textContent = css;
   const root = document.createElement("div");
   root.className = "root";
+  root.lang = o.lang;
+  root.dir = o.lang === "ar" ? "rtl" : "ltr";
   shadow.append(style, root);
   (o.target ?? document.body).append(host);
   const control: Control = {};

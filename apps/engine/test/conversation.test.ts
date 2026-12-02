@@ -222,6 +222,7 @@ type Ev = {
   type: string;
   id?: string;
   code?: string;
+  nonce?: string;
   status?: string;
   messages?: { id: string }[];
 };
@@ -269,6 +270,9 @@ test("a reconnecting chat socket gets the history", async () => {
         { id: expect.any(String), role: "assistant", text: "two [c1]", citations: [cite] },
         { id: expect.any(String), role: "assistant", text: "old", citations: [] },
       ],
+      running: false,
+      waiting: [],
+      saved: [],
     },
   ]);
   expect(phone.got).toEqual([]);
@@ -311,6 +315,36 @@ test("events during the history query come after it, once, with no half-streamed
   await until(() => late.got.some((e) => e.id === "m5"));
   expect(late.got.map((e) => e.id ?? e.type)).toEqual(["history", "m3", "delta", "m5"]);
   expect(first.got.filter((e) => e.type === "delta")).toHaveLength(5);
+});
+
+test("a message's nonce comes back with its events and, after a reconnect, in the history", async () => {
+  const { id, token } = await persona(fatima);
+  let release = () => {};
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  await runInDurableObject(env.CONVERSATION.getByName(id), (o: ConversationDO) => {
+    o.runTurn = async (deps, _c, text) => {
+      if (text === "bad") return deps.emit({ type: "error", code: "try_again" });
+      deps.emit({ type: "message", role: "customer", id: "m1", text });
+      await gate;
+      deps.emit({ type: "message", role: "assistant", id: "m2", text: "ok" });
+    };
+  });
+  const a = await join(id, token);
+  a.send({ text: "hi", nonce: "n1" });
+  a.send({ text: "bad", nonce: "n2" });
+  await until(() => a.got.some((e) => e.type === "message"));
+  const b = await join(id, token);
+  await until(() => b.got.length > 0);
+  expect(b.got[0]).toMatchObject({ running: true, waiting: ["n1", "n2"], saved: ["n1"] });
+  release();
+  await until(() => a.got.some((e) => e.type === "error"));
+  expect(a.got.filter((e) => e.type !== "history").map((e) => [e.type, e.nonce])).toEqual([
+    ["message", "n1"],
+    ["message", undefined],
+    ["error", "n2"],
+  ]);
 });
 
 test("a failed history query sends try_again and keeps the socket usable", async () => {
