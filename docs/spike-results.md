@@ -45,3 +45,11 @@ All 52 over-limit requests returned `ok`. Cloudflare's limits page says isolates
 - If they appear, fall back in this order: raw SQL on the turn hot path (about 140 ms saved cold), then a thin Groq loop instead of the AI SDK, then the Vercel hybrid.
 
 The spike code (`apps/engine/src/spike.ts`) was removed after this decision; it is in git history at `98565eb`.
+
+## Live after the 1b deploy (2026-12-02)
+
+A 15-minute log recording of my own test chats on `engine.linkers-osama.workers.dev`: 124 events, 106 `ok`, 18 `canceled`, no `exceededCpu`, no 1102, no exceptions. Twelve of the `canceled` events were inspected: all were test sockets whose client had exited.
+
+- **CPU per chat message** (14 messages): 51–287 ms, median 185 ms. All are over the 10 ms limit, as accepted above.
+- **Bill lookup:** engine → mock-telco works, so error 1042 does not apply.
+- **Cron:** the first hourly run after the deploy was missed. Cloudflare says schedule changes can take up to 15 minutes to propagate.
