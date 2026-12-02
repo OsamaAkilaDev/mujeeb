@@ -7,6 +7,7 @@
 **Architecture:** The engine Worker also serves the web app as static assets, so there is one origin, no CORS and still two Workers. Conversation creation is gated by Turnstile and a per-IP limit. Each turn is gated inside the conversation's Durable Object by a queue cap, a per-IP limit and a per-tenant daily budget. Counters live in a second Durable Object class, `LimitsDO`. The chat widget is its own bundle mounted in Shadow DOM, and the demo page hosts it beside a simulated phone.
 
 **Tech Stack:**
+
 - Existing: Hono, Durable Objects, Prisma 7, AI SDK, Vitest.
 - New: Vite, React, TanStack Router and Query, Tailwind, `@phosphor-icons/react`, Turnstile.
 
@@ -15,15 +16,15 @@
 
 **Verified on Cloudflare docs, 2026-12-02:**
 
-| Topic | Fact |
-|---|---|
-| Turnstile Free | 20 widgets, 10 hostnames per widget, unlimited challenges |
-| Turnstile tokens | Valid 300 s, single use, at most 2048 characters. `POST https://challenges.cloudflare.com/turnstile/v0/siteverify` |
-| Turnstile test keys | Sitekey `1x00000000000000000000AA`, secret `1x0000000000000000000000000000000AA` (always pass), `2x0000000000000000000000000000000AA` (always fail). They work on localhost |
-| Rate-limit binding | Approximate and per location; Free availability isn't stated. **Not used** |
-| Durable Objects Free | 100K requests/day, 13,000 GB-s/day, 100K rows written/day. Incoming WebSocket messages count 20:1 |
-| Static assets | Free and unlimited. Requests matching `run_worker_first` count as Worker requests |
-| Subrequests | 50 per invocation on Free |
+| Topic                | Fact                                                                                                                                                                        |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Turnstile Free       | 20 widgets, 10 hostnames per widget, unlimited challenges                                                                                                                   |
+| Turnstile tokens     | Valid 300 s, single use, at most 2048 characters. `POST https://challenges.cloudflare.com/turnstile/v0/siteverify`                                                          |
+| Turnstile test keys  | Sitekey `1x00000000000000000000AA`, secret `1x0000000000000000000000000000000AA` (always pass), `2x0000000000000000000000000000000AA` (always fail). They work on localhost |
+| Rate-limit binding   | Approximate and per location; Free availability isn't stated. **Not used**                                                                                                  |
+| Durable Objects Free | 100K requests/day, 13,000 GB-s/day, 100K rows written/day. Incoming WebSocket messages count 20:1                                                                           |
+| Static assets        | Free and unlimited. Requests matching `run_worker_first` count as Worker requests                                                                                           |
+| Subrequests          | 50 per invocation on Free                                                                                                                                                   |
 
 **Not verified:** whether Turnstile accepts a `workers.dev` hostname. Task 8 checks it before anything is deployed.
 
@@ -59,12 +60,14 @@
 ### Task 1: Demo personas and expiring socket tokens
 
 **Files:**
+
 - Modify: `packages/db/prisma/schema.prisma`, with a migration: `Customer.demo Boolean @default(false)` and `Message.flagged Boolean @default(false)` (used in Task 3).
 - Create: `apps/engine/src/token.ts`
 - Modify: `apps/engine/src/index.ts`, `conversation-do.ts`, `agent/otp.ts`, `packages/db/src/scoped.ts`, `scripts/bootstrap.ts`, `scripts/chat.ts`
 - Test: `apps/engine/test/conversation.test.ts`
 
 **Interfaces:**
+
 - **Produces `type Session = { id: string; exp: number; ip: string; demoPhone?: string }`.** `ip` is the HMAC (keyed with `SESSION_SECRET`) of `cf-connecting-ip`, with IPv6 cut to its /64 first. Locally, where the header may be missing, it is the HMAC of `"local"`.
 - **Produces `signSession(secret, s): Promise<string>`** → `base64url(JSON).base64url(HMAC-SHA256)`, and **`verifySession(secret, token): Promise<Session | null>`**, which is constant-time and rejects an expired token. Lifetime: 2 hours.
 - **Produces `GET /v1/:tenant`** → `{ name, agentName: {en, ar}, disclosure: {en, ar}, personas: { id, name, phone }[] }`. Personas are only customers with `demo = true`. `POST /v1/:tenant/conversations` gains an optional `personaId`; an unknown or non-demo one returns 404.
@@ -89,11 +92,13 @@
 ### Task 2: Public guards
 
 **Files:**
+
 - Create: `apps/engine/src/limits.ts` (the constants and `LimitsDO`), `apps/engine/src/turnstile.ts`
 - Modify: `index.ts`, `conversation-do.ts`, `env.ts`, `wrangler.jsonc` (DO binding `LIMITS`, migration tag `v2`), `vitest.config.ts`, `scripts/bootstrap.ts`, `scripts/chat.ts` (sends the docs' dummy token, `XXXX.DUMMY.TOKEN.XXXX`), `.env.example`
 - Test: `apps/engine/test/limits.test.ts`
 
 **Interfaces:**
+
 - **Produces `LimitsDO.take(bucket: string, limit: number, windowMs: number): Promise<boolean>`.**
   - It is an RPC method using a fixed window, `Math.floor(now / windowMs)`, so the daily window resets at 00:00 UTC.
   - Addressed by `idFromName("ip:<hash>")` or `idFromName("tenant:<id>")`.
@@ -118,10 +123,12 @@
 ### Task 3: Turn changes the widget needs
 
 **Files:**
+
 - Modify: `apps/engine/src/agent/turn.ts`, `actions/gate.ts`, `conversation-do.ts`, `packages/db/src/scoped.ts`
 - Test: `apps/engine/test/turn.test.ts`, `gate.test.ts`
 
 **Interfaces:**
+
 - **Visitor's own key:**
   - An inbound message may carry `groqKey`, matching `^gsk_[A-Za-z0-9]{20,100}$`.
   - That turn uses `chain: (tier) => modelChain({ GROQ_API_KEY: "" }, tier, groqKey)`, so only their key is used. It skips the tenant budget, but not the queue or IP limits.
@@ -148,10 +155,12 @@
 ### Task 4: Nightly demo reset
 
 **Files:**
+
 - Modify: `apps/engine/src/index.ts` (`scheduled` branches on `event.cron`), `wrangler.jsonc` (add `"0 22 * * *"`, 02:00 in Dubai), `packages/db/src/scoped.ts`
 - Test: `apps/engine/test/reset.test.ts`
 
 **Interfaces:**
+
 - **Produces `resetDemo(deps): Promise<void>`.** For each tenant that has a demo persona, it deletes conversations created more than 24 hours ago. Messages, audit rows, approvals and spans cascade. It then calls the telco's `POST /reset` once. One tenant failing doesn't stop the rest.
 - `/reset` stays out of the `Action` table. Only this cron calls it.
 
@@ -164,6 +173,7 @@
 ### Task 5: Design direction (owner picks)
 
 **Files:**
+
 - Create: `docs/design/1b-direction.md`
 
 - [ ] **Step 1: Research.** Use `mobbin` for chat widgets and support messengers, and `fontpool` for a font pair that covers Arabic and Latin well. Follow `taste-skill:design-taste-frontend`.
@@ -174,11 +184,13 @@
 ### Task 6: Chat widget
 
 **Files:**
+
 - Create: `apps/web`: `package.json`, `vite.config.ts`, `vite.widget.config.ts`, `tsconfig.json`, `public/.gitkeep`, `src/widget/{main.tsx,Widget.tsx,socket.ts,state.ts,strings.ts}`
 - Modify: `apps/engine/wrangler.jsonc`, root `.gitignore`, `biome.json` if needed
 - Test: `apps/web/src/widget/state.test.ts`
 
 **Interfaces:**
+
 - **Build output** goes to `apps/engine/public/`, which is git-ignored except `.gitkeep`. `web/public/.gitkeep` is copied on each build, so Wrangler and the tests always find the folder.
 - **Assets config:** `{ "directory": "./public", "not_found_handling": "single-page-application", "run_worker_first": ["/v1/*", "/conversations/*", "/health"] }`.
 - **`pnpm dev`** also runs Vite on 5173, proxying `/v1` and `/conversations` (with `ws: true`) to 8787.
@@ -207,10 +219,12 @@
 ### Task 7: Demo page
 
 **Files:**
+
 - Create: `apps/web`: `index.html`, `src/main.tsx`, `src/routes/demo.tsx`, `src/demo/{PersonaPicker,Phone,Busy,Replay}.tsx`, `src/demo/replay.json`, `public/_headers`
 - Modify: `scripts/chat.ts` (`RECORD=<file>` writes the chat events with millisecond offsets)
 
 **Interfaces:**
+
 - **TanStack Router** has one route, `/`, for now. **TanStack Query** loads `GET /v1/rimal`. The dashboard adds its routes to the same app in Phase 3.
 - **Page:** pick a persona → the widget opens beside a simulated phone, which shows that persona's codes as incoming SMS. Suggested prompts in both languages cover an outage, a bill, a credit over 50 AED, and a human handoff. A language switch flips the whole page.
 - **Busy panel:** paste your own Groq key (a password input, held in React state only, with a line saying it isn't stored and a link to `console.groq.com`), or watch the replay.
@@ -226,9 +240,11 @@
 ### Task 8: Deploy
 
 **Files:**
+
 - Modify: `README.md` (live link, architecture, limits), `docs/phase-1a-followups.md` (remove what is now fixed), `scripts/bootstrap.ts` if `--prod` misses anything
 
 **Owner does:**
+
 1. In the Cloudflare dashboard, create a Turnstile widget for `engine.linkers-osama.workers.dev` and put both keys in `.env` as `TURNSTILE_SITEKEY_PROD` and `TURNSTILE_SECRET_PROD`. If the dashboard refuses a `workers.dev` hostname, stop: the choices are a custom domain, or relying on the IP limits and the daily budget alone.
 2. Add a free Gemini key as `GEMINI_API_KEY`. Without it the demo runs out after about 2 exchanges a minute. An OpenRouter key is optional.
 
