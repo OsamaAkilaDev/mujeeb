@@ -72,6 +72,11 @@ export function scoped(db: PrismaClient, tenantId: string) {
       return db.conversation.create({ data: { ...data, tenantId }, select: { id: true } });
     },
 
+    /** Demo cleanup: messages, audit rows, approvals and spans cascade. */
+    deleteConversationsBefore(date: Date) {
+      return db.conversation.deleteMany({ where: { tenantId, createdAt: { lt: date } } });
+    },
+
     configVersion(id: string) {
       return db.configVersion.findFirst({ where: { id, tenantId } });
     },

@@ -8,7 +8,7 @@
   "dev": { "port": 8787 },
   // Workers AI always runs remotely (even in `wrangler dev`); free plan: 10K neurons/day
   "ai": { "binding": "AI", "remote": true },
-  "triggers": { "crons": ["*/5 * * * *"] },
+  "triggers": { "crons": ["*/5 * * * *", "0 22 * * *"] },
   "durable_objects": {
     "bindings": [
       { "name": "CONVERSATION", "class_name": "ConversationDO" },

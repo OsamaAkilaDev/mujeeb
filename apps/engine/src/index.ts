@@ -7,6 +7,7 @@ import { depsFromEnv } from "./deps.ts";
 import { missingEnv } from "./env.ts";
 import { indexSource } from "./knowledge/ingest.ts";
 import { LIMIT, take } from "./limits.ts";
+import { CRON_RESET, resetDemo } from "./reset.ts";
 import { hmac, SESSION_TTL_MS, signSession, verifySession } from "./token.ts";
 import { verifyTurnstile } from "./turnstile.ts";
 import { ipKey } from "./util.ts";
@@ -122,8 +123,9 @@ app.get("/conversations/:id/ws", async (c) => {
 });
 
 /** Cron sweep: index every pending source; one failure marks that source "error" and moves on. */
-async function scheduled(_event: ScheduledController, env: Env) {
+async function scheduled(event: ScheduledController, env: Env) {
   const deps = depsFromEnv(env);
+  if (event.cron === CRON_RESET) return resetDemo(deps);
   for (const { id: tenantId } of await deps.db.tenant.findMany({ select: { id: true } })) {
     for (const source of await scoped(deps.db, tenantId).pendingSources()) {
       try {
