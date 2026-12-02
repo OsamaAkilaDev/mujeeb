@@ -20,7 +20,7 @@ import {
   type Tier,
   withFallback,
 } from "../llm/router.ts";
-import { hasArabic, redact } from "../util.ts";
+import { hasArabic, latinNumbers, redact } from "../util.ts";
 import { parseConfig } from "./config.ts";
 import { type Citation, citations, systemPrompt } from "./prompt.ts";
 
@@ -248,8 +248,9 @@ export async function runTurn(
         for await (const p of r.fullStream) {
           if (p.type === "text-delta") {
             dirty = true;
-            out += p.text;
-            deps.emit({ type: "delta", text: p.text });
+            const text = latinNumbers(p.text);
+            out += text;
+            deps.emit({ type: "delta", text });
           } else if (p.type === "tool-call") dirty = true;
           else if (p.type === "finish-step") dirty = false;
           else if (p.type === "error") throw p.error;
@@ -284,7 +285,7 @@ export async function runTurn(
             messages: [...messages, ...done],
             ...opts,
           });
-          return { out: r.text, usage: r.usage };
+          return { out: latinNumbers(r.text), usage: r.usage };
         })
       ).trim();
       if (!reply) throw new Error("empty reply");

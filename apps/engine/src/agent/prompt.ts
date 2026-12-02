@@ -70,6 +70,8 @@ export function systemPrompt(config: AgentConfig, ctx: PromptCtx): string {
       .join("; ")}.`,
     `- Available actions: ${enabled.join(", ")}.`,
     "- Answer from knowledge when relevant and cite it with its marker, e.g. [c1], right after the claim. Cite only refs provided.",
+    "- Always write numbers with the digits 0-9, also in Arabic.",
+    "- Plain text only, no Markdown. Keep paragraphs short.",
     "- Be concise.",
   ].join("\n");
 

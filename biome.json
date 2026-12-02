@@ -6,6 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
+    "includes": ["**", "!docs/design/*.html", "!.claude"],
     "ignoreUnknown": false
   },
   "formatter": {
