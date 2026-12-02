@@ -29,8 +29,9 @@ export type Action =
   | { type: "delta"; text: string }
   | ({ type: "message"; nonce?: string } & Message)
   | { type: "status"; status: Status }
-  | { type: "busy"; nonce?: string }
-  | { type: "error"; code: ErrorCode; nonce?: string }
+  // relayed: a refusal sent to every tab. history: this error came instead of the history.
+  | { type: "busy"; nonce?: string; relayed?: true }
+  | { type: "error"; code: ErrorCode; nonce?: string; relayed?: true; history?: "failed" }
   | { type: "sent"; text: string; nonce: string }
   | { type: "taken" }
   | { type: "reset"; error?: ErrorCode };
@@ -87,7 +88,8 @@ export function reduce(s: State, a: Action): State {
         draft: "",
         pending: waiting ? p : null,
         unsent: p && !saved && !waiting ? p.text : s.unsent,
-        thinking: a.status === "bot" && a.running,
+        // running with a reply already last means that turn is just finishing
+        thinking: a.status === "bot" && a.running && messages.at(-1)?.role === "customer",
       };
     }
     case "delta":
@@ -105,12 +107,14 @@ export function reduce(s: State, a: Action): State {
       return { ...s, status: a.status };
     case "busy":
     case "error": {
+      const own = p && (a.nonce === p.nonce || (a.type === "error" && a.history === "failed"));
+      if (a.relayed && !own) return { ...s, thinking: false };
       const next = {
         ...s,
         busy: a.type === "busy",
         error: a.type === "error" ? a.code : null,
       };
-      return p && a.nonce === p.nonce
+      return own
         ? // refused before it was saved: the text goes back to the composer, other turns go on
           { ...next, pending: null, unsent: p.text }
         : { ...next, draft: "", thinking: false };
@@ -141,12 +145,34 @@ export const digits = (s: string) =>
     .replaceAll("\u066b", ".")
     .replaceAll("\u066c", ",");
 
+const LATIN = /\p{Script=Latin}/u;
+
 /**
  * Text split so every odd item must be isolated left-to-right, or RTL text reverses its parts:
  * dates, times, ranges and spaced phones. Plain numbers and anything attached to a Latin word
  * ("5G", "AED 35", "TKT-1024") already render correctly and break when isolated.
+ * One forward scan over runs of digits, so it stays linear on hostile input.
  */
-export const numbers = (s: string) =>
-  s.split(
-    /(?<!\p{Script=Latin}[ \u00a0./:-]?)(?<!\d)(\+\d+(?:[ \u00a0-]\d+)*|0\d+(?:[ \u00a0-]\d+)+|\d+(?:[-/:]\d+)+)(?![-\d]*\p{Script=Latin})/u,
-  );
+export function numbers(s: string): string[] {
+  const out: string[] = [];
+  let from = 0;
+  const isolate = (at: number, len: number) => {
+    out.push(s.slice(from, at), s.slice(at, at + len));
+    from = at + len;
+  };
+  for (const m of s.matchAll(/\+?\d[\d.,:/-]*(?:[ \u00a0]\d[\d.,:/-]*)*/g)) {
+    const run = m[0].replace(/[.,:/-]$/, "");
+    if (LATIN.test(s.slice(Math.max(0, m.index - 2), m.index))) continue;
+    if (LATIN.test(s.slice(m.index + run.length, m.index + run.length + 2).trim()[0] ?? ""))
+      continue;
+    const count = run.replace(/\D/g, "").length;
+    const phone = /^\+|[ \u00a0]/.test(run) && count >= 7 && count <= 15 && !/[.,:/]/.test(run);
+    if (phone) {
+      isolate(m.index, run.length);
+      continue;
+    }
+    for (const part of run.matchAll(/[^ \u00a0]+/g))
+      if (/\d[-/:]\d/.test(part[0])) isolate(m.index + part.index, part[0].length);
+  }
+  return [...out, s.slice(from)];
+}

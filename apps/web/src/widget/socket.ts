@@ -26,25 +26,33 @@ export function connect(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let tries = 0;
   let closed = false;
-  // A token the server refuses looks like any failed connection. If the server itself is up, give up.
-  const refused = async () =>
-    tries >= 5 &&
-    (await fetch("/health")
-      .then((r) => r.ok)
-      .catch(() => false));
+  // A refused token looks like any failed connection. After 5 failures, if the server itself is up,
+  // one more immediate try decides; a failure there means the session is dead.
+  let lastChance = false;
+  const serverUp = () =>
+    fetch("/health", { signal: AbortSignal.timeout(5000) })
+      .then(async (r) => (await r.json()).ok === true)
+      .catch(() => false);
   const open = () => {
-    if (expired(token)) return on.expired?.();
+    // never synchronously: the caller must have the connection before it is told to drop it
+    if (expired(token)) return void queueMicrotask(() => closed || on.expired?.());
     const url = `${location.origin.replace(/^http/, "ws")}/conversations/${id}/ws?role=${role}`;
     ws = new WebSocket(url, ["mujeeb", token]);
     ws.onopen = () => {
       tries = 0;
+      lastChance = false;
       on.online?.(true);
     };
     ws.onmessage = (m) => on.event(JSON.parse(String(m.data)));
     ws.onclose = async () => {
       if (closed) return;
       on.online?.(false);
-      if ((await refused()) && !closed) return on.expired?.();
+      if (lastChance) return on.expired?.();
+      if (tries >= 5 && (await serverUp())) {
+        lastChance = true;
+        if (!closed) open();
+        return;
+      }
       if (closed) return;
       timer = setTimeout(open, Math.min(30_000, 1000 * 2 ** tries++));
     };

@@ -226,6 +226,25 @@ test("a third waiting message is refused with slow_down, only to its sender; the
   expect(bystander.got).toEqual([]);
 });
 
+test("a waiting message refused after its sender reconnected still reaches the new socket", async () => {
+  const ip = rand();
+  const s = await newSession(undefined, rand(), ip);
+  let release = () => {};
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  const old = await connect(s, "chat", (() => gate) as ConversationDO["runTurn"]);
+  old.send("running");
+  old.socket.send(JSON.stringify({ type: "message", text: "waiting", nonce: "n2" }));
+  await sleep(300);
+  const back = await connect(s); // its history lists n2 as waiting
+  await sleep(300);
+  await fill(`ip:${ip}`, "turns", LIMIT.turnsPerIp).catch(() => {});
+  release();
+  await until(() => back.got.length > 0);
+  expect(back.got).toEqual([{ type: "error", code: "slow_down", nonce: "n2", relayed: true }]);
+});
+
 test("a message on a phone socket is refused as invalid", async () => {
   const t = counting();
   const s = await newSession("+971501234567");

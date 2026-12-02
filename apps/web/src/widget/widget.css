@@ -61,6 +61,9 @@ svg {
   outline: 2px solid var(--text);
   outline-offset: 2px;
 }
+.log:focus-visible {
+  outline-offset: -4px;
+}
 .sr {
   position: absolute;
   width: 1px;

@@ -70,6 +70,8 @@ export class ConversationDO extends DurableObject<Env> {
   // nonces of messages not finished yet, and of recent ones that reached the database
   private waiting = new Set<string>();
   private saved = new Set<string>();
+  // waiting nonces a reconnected socket was told about: their refusal can't go to the old socket only
+  private listed = new Set<string>();
   private joining = new Map<WebSocket, Joining>();
   // a reply is part-way through streaming
   private streaming = false;
@@ -113,23 +115,28 @@ export class ConversationDO extends DurableObject<Env> {
   private async join(ws: WebSocket, conversationId: string, tenantId: string) {
     const j: Joining = { queue: [], seen: new Set(), muted: false };
     this.joining.set(ws, j);
-    const first = await withTimeout(this.history(conversationId, tenantId), 10_000).catch((e) => {
+    const first: Event = await withTimeout<Event>(
+      this.history(conversationId, tenantId),
+      10_000,
+    ).catch((e) => {
       console.error("history failed", redact(e));
-      return error("try_again");
+      return { ...error("try_again"), history: "failed" }; // says: this replaces the history
     });
     // No await from here on, so no event can slip in between.
     const queued = j.queue ?? [];
     j.queue = null;
     j.muted = this.streaming;
     for (const m of (first.messages ?? []) as { id: string }[]) j.seen.add(m.id);
-    if (first.type === "history")
+    if (first.type === "history") {
+      for (const n of this.waiting) this.listed.add(n);
       Object.assign(first, {
         running: this.inFlight > 0,
         waiting: [...this.waiting],
         saved: [...this.saved],
       });
+    }
     for (const e of [first, ...queued])
-      if (e.type !== "message" || !j.seen.has(e.id)) this.send(ws, e);
+      if (e.type !== "message" || e.nonce || !j.seen.has(e.id)) this.send(ws, e);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -195,6 +202,10 @@ export class ConversationDO extends DurableObject<Env> {
     // stops at its check: it never reaches the next one, is never persisted, and gets no model call.
     this.turn = this.turn
       .then(async () => {
+        const refuse = (e: Event) =>
+          nonce && this.listed.has(nonce)
+            ? this.broadcast({ ...e, relayed: true })
+            : this.send(ws, e);
         const slow = { ...error("slow_down"), nonce };
         const busy = { type: "busy", nonce };
         // The shared daily limits protect our keys. A turn on the visitor's own key has its own,
@@ -209,17 +220,17 @@ export class ConversationDO extends DurableObject<Env> {
         // windows already known to be full are refused before any take, without a round trip
         const now = Date.now();
         for (const [name, bucket, , refusal] of rules)
-          if ((this.full.get(`${name}/${bucket}`) ?? 0) > now) return this.send(ws, refusal);
+          if ((this.full.get(`${name}/${bucket}`) ?? 0) > now) return refuse(refusal);
         for (const [name, bucket, rule, refusal] of rules) {
           const at = Date.now(); // read before the call: a window must not be remembered past its end
           const r = await take(this.env, name, bucket, rule);
-          if (r === "error") return this.send(ws, slow);
+          if (r === "error") return refuse(slow);
           if (r === "over") {
             this.full.set(
               `${name}/${bucket}`,
               (Math.floor(at / rule.windowMs) + 1) * rule.windowMs,
             );
-            return this.send(ws, refusal);
+            return refuse(refusal);
           }
         }
         await this.runTurn(deps, { conversationId, storage: this.ctx.storage }, msg.text);
@@ -230,7 +241,9 @@ export class ConversationDO extends DurableObject<Env> {
       })
       .finally(() => {
         this.inFlight--;
-        if (nonce) this.waiting.delete(nonce);
+        if (!nonce) return;
+        this.waiting.delete(nonce);
+        this.listed.delete(nonce);
       });
     await this.turn;
   }
@@ -283,7 +296,8 @@ export class ConversationDO extends DurableObject<Env> {
           // Turns are serial, so at most one message can be in the history before its broadcast,
           // and it is the next one. After it the socket is an ordinary one.
           this.joining.delete(socket);
-          if (j.seen.has(event.id)) continue;
+          // with a nonce the sender still needs it, to settle its message; clients dedupe by id
+          if (j.seen.has(event.id) && !event.nonce) continue;
         }
       }
       this.send(socket, event);

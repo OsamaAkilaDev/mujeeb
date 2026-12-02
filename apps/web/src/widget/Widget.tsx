@@ -5,7 +5,7 @@ import {
   PaperPlaneRightIcon,
   XIcon,
 } from "@phosphor-icons/react";
-import { type FormEvent, useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { type FormEvent, memo, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { connect, expired, type Session } from "./socket.ts";
 import { digits, initial, type Message, numbers, parts, reduce } from "./state.ts";
 import { type Lang, strings } from "./strings.ts";
@@ -40,7 +40,7 @@ const Text = ({ children }: { children: string }) =>
     ),
   );
 
-function Bubble({ m, lang }: { m: Message; lang: Lang }) {
+const Bubble = memo(function Bubble({ m, lang }: { m: Message; lang: Lang }) {
   const [open, setOpen] = useState(0);
   const t = strings[lang];
   const source = m.citations[open - 1];
@@ -79,7 +79,7 @@ function Bubble({ m, lang }: { m: Message; lang: Lang }) {
       )}
     </li>
   );
-}
+});
 
 /** `box` is the light-DOM element Turnstile renders into, slotted above the composer. */
 export function Widget({ o, control, box }: { o: Options; control: Control; box: HTMLElement }) {
@@ -269,7 +269,7 @@ export function Widget({ o, control, box }: { o: Options; control: Control; box:
       className={o.target ? "chat" : "chat float"}
       aria-label={info?.agentName[lang] ?? t.ai}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && !o.target) toggle(false);
+        if (e.key === "Escape" && !e.nativeEvent.isComposing && !o.target) toggle(false);
       }}
     >
       <header>

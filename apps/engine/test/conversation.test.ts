@@ -358,7 +358,7 @@ test("a failed history query sends try_again and keeps the socket usable", async
   chat.send({ text: "hi" });
   await until(() => chat.got.length > 1);
   expect(chat.got).toEqual([
-    { type: "error", code: "try_again" },
+    { type: "error", code: "try_again", history: "failed" },
     { type: "message", id: "m1" },
   ]);
 });

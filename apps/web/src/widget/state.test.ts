@@ -87,15 +87,49 @@ test("typed Arabic-Indic numbers become 0-9", () => {
   expect(digits("رمزي ٣٦٣۷۸۸ ومبلغ ١٬٤١٢٫٥٠")).toBe("رمزي 363788 ومبلغ 1,412.50");
 });
 
-test("only dates, ranges and phones are isolated; numbers stuck to Latin words are not", () => {
+test("only dates, ranges and phones are isolated, whole; numbers stuck to Latin words are not", () => {
   const isolated = (s: string) => numbers(s).filter((_, i) => i % 2);
-  expect(isolated("فترة 2026-11 الساعة 10:30 ورقم +971 50 123 4567 أو 050 123 4567")).toEqual([
+  const text =
+    "فترة 2026-11 الساعة 10:30. من 1,200-1,500 درهم، 1.5-2 جيجا، +971 50 123 4567 أو 050 123 4567 أو 800 123 456";
+  expect(isolated(text)).toEqual([
     "2026-11",
     "10:30",
+    "1,200-1,500",
+    "1.5-2",
     "+971 50 123 4567",
     "050 123 4567",
+    "800 123 456",
   ]);
+  expect(numbers(text).join("")).toBe(text);
   expect(
-    isolated("باقة 5G وجهاز S24 و iPhone 15 وتذكرة TKT-1024 بمبلغ AED 35 أو 206.25 درهم"),
+    isolated(
+      "باقة 5G وجهاز S24 و iPhone 15 وتذكرة TKT-1024 و TKT-2026-11-05 بمبلغ AED 1,200-1,500 أو 206.25 درهم، 10-20GB",
+    ),
   ).toEqual([]);
+});
+
+test("a hostile message can't freeze the page", () => {
+  const t0 = performance.now();
+  for (const s of ["1-", "01-", "1 ", "+1 ", "1.-"]) numbers(`${s.repeat(4000 / s.length)}G`);
+  expect(performance.now() - t0).toBeLessThan(100);
+});
+
+test("a message can't stay pending: failed history and relayed refusals settle it", () => {
+  const s = run(msg("1", "customer", "A", "x"), sent("B"));
+  expect(reduce(s, { type: "error", code: "try_again", history: "failed" })).toMatchObject({
+    pending: null,
+    unsent: "B",
+  });
+  expect(reduce(s, { type: "busy", nonce: "n1", relayed: true })).toMatchObject({
+    unsent: "B",
+    busy: true,
+  });
+  // another tab's refusal isn't this visitor's problem, but nothing is running any more
+  expect(reduce(s, { type: "busy", nonce: "zz", relayed: true })).toMatchObject({
+    pending: { text: "B" },
+    busy: false,
+    thinking: false,
+  });
+  // the reply is already in the history, so no typing dots
+  expect(reduce(s, history([hi, hello], { running: true })).thinking).toBe(false);
 });

@@ -15,7 +15,10 @@ export const asciiDigits = (s: string) =>
  * Narrow no-break spaces become ordinary ones: "AED 35" ran together in the chat font.
  */
 export const latinNumbers = (s: string) =>
-  asciiDigits(s).replaceAll("٫", ".").replaceAll("٬", ",").replaceAll(" ", " ");
+  asciiDigits(s)
+    .replace(/\u066b/g, ".")
+    .replace(/\u066c/g, ",")
+    .replace(/\u202f/g, "\u00a0");
 
 /**
  * Rate-limit key for a caller's address. IPv4-mapped IPv6 is that IPv4; other IPv6 is cut to its

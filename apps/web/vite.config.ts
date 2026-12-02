@@ -10,6 +10,6 @@ export default defineConfig({
   build: { outDir: "../engine/public", emptyOutDir: true },
   server: {
     port: 5173,
-    proxy: { "/v1": engine, "/conversations": { target: engine, ws: true } },
+    proxy: { "/health": engine, "/v1": engine, "/conversations": { target: engine, ws: true } },
   },
 });
