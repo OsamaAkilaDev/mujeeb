@@ -52,6 +52,7 @@ const route = (needsKnowledge: boolean) =>
 function fakeDeps(
   models: Partial<Record<Tier, MockLanguageModelV4 | MockLanguageModelV4[]>>,
   dbOverride?: PrismaClient,
+  llmTimeoutMs?: number,
 ) {
   const events: Record<string, unknown>[] = [];
   const pending: Promise<unknown>[] = [];
@@ -67,6 +68,7 @@ function fakeDeps(
         .flat()
         .map((lm) => ({ provider: "mock", model: tier, lm, coolId: crypto.randomUUID() })),
     waitUntil: (p) => void pending.push(p),
+    llmTimeoutMs,
   };
   return { deps, events, flush: () => Promise.all(pending) };
 }
@@ -235,4 +237,34 @@ test("resumes on the next model when a later step hits 429, without re-running t
     role: "assistant",
     text: "A human agent will join shortly.",
   });
+});
+
+test("a stream that stalls mid-answer times out and ends the turn with an error", async () => {
+  const conv = await newConversation();
+  const stalled = new MockLanguageModelV4({
+    doStream: async () => ({
+      // sends some text, then never finishes and never errors
+      stream: new ReadableStream<Part>({
+        start(c) {
+          c.enqueue({ type: "text-start", id: "t" });
+          c.enqueue({ type: "text-delta", id: "t", delta: "Partial" });
+        },
+      }),
+    }),
+  });
+  const { deps, events } = fakeDeps(
+    {
+      guard: guard(),
+      small: new MockLanguageModelV4({ doGenerate: route(false) }),
+      main: stalled,
+    },
+    undefined,
+    100,
+  );
+
+  await runTurn(deps, conv, "hi");
+
+  // the partial text streamed, but nothing was persisted as an answer
+  expect(events.map((e) => e.type)).toEqual(["message", "delta", "error"]);
+  expect(await db.message.count({ where: { conversationId: conv.conversationId } })).toBe(1);
 });

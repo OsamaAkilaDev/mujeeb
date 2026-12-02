@@ -63,7 +63,7 @@ app.post("/v1/:tenant/conversations", async (c) => {
   const rawIp = c.req.header("cf-connecting-ip");
   const ip = await hmac(c.env.SESSION_SECRET, ipKey(rawIp));
   // Even a valid admin key doesn't skip these two checks.
-  if (!(await take(c.env, `ip:${ip}`, "conversations", LIMIT.conversationsPerIp)))
+  if ((await take(c.env, `ip:${ip}`, "conversations", LIMIT.conversationsPerIp)) !== "ok")
     return c.json({ error: "too many requests" }, 429);
   if (
     !(await verifyTurnstile(c.env.TURNSTILE_SECRET, turnstileToken, rawIp, (u, i) => fetch(u, i)))

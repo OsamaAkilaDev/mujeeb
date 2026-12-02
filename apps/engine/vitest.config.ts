@@ -20,7 +20,7 @@ export default defineConfig({
           TELCO_API_KEY: "test",
           SESSION_SECRET: "test-session-secret",
           ADMIN_KEY: "test-admin-key",
-          // Cloudflare's documented always-pass test secret; tests stub siteverify anyway
+          // Cloudflare's documented always-pass test secret; test/setup.ts answers siteverify, so no test reaches Turnstile
           TURNSTILE_SECRET: "1x0000000000000000000000000000000AA",
           TURNSTILE_SITEKEY: "1x00000000000000000000AA",
         },
@@ -28,5 +28,5 @@ export default defineConfig({
     }),
   ],
   // first run transforms Prisma's generated client; give a cold cache room
-  test: { testTimeout: 15_000, hookTimeout: 60_000 },
+  test: { setupFiles: ["./test/setup.ts"], testTimeout: 15_000, hookTimeout: 60_000 },
 });

@@ -18,6 +18,7 @@ export type ChainEntry = {
 /** Router owns retry policy and output caps: spread into generateText/streamText. */
 export type CallOpts = {
   maxRetries: 0;
+  abortSignal: AbortSignal;
   maxOutputTokens?: number;
   providerOptions?: Record<string, Record<string, string>>;
 };
@@ -98,6 +99,7 @@ export const modelChain = (env: RouterEnv, tier: Tier, byokGroqKey?: string): Ch
 const cooling = new Map<string, number>();
 export const resetCooling = () => cooling.clear();
 
+export const LLM_TIMEOUT_MS = 45_000;
 const DEFAULT_COOLDOWN_MS = 60_000;
 
 const retryAfterMs = (e: APICallError) => {
@@ -120,6 +122,7 @@ export const withFallback = async <T>(
   chain: ChainEntry[],
   call: (lm: LanguageModel, opts: CallOpts) => Promise<T>,
   onAttempt?: (info: AttemptInfo) => void,
+  timeoutMs = LLM_TIMEOUT_MS,
 ): Promise<T> => {
   let last: unknown = new Error("no LLM provider available");
   for (const { provider, model, lm, coolId, maxOutputTokens, providerOptions } of chain) {
@@ -127,7 +130,13 @@ export const withFallback = async <T>(
     if ((cooling.get(key) ?? 0) > Date.now()) continue;
     const t0 = Date.now();
     try {
-      const out = await call(lm, { maxRetries: 0, maxOutputTokens, providerOptions });
+      const out = await call(lm, {
+        maxRetries: 0,
+        // a stalled provider must not hold the turn (and its queue slot) forever; fresh per attempt
+        abortSignal: AbortSignal.timeout(timeoutMs),
+        maxOutputTokens,
+        providerOptions,
+      });
       onAttempt?.({ provider, model, ms: Date.now() - t0, ok: true });
       return out;
     } catch (raw) {

@@ -96,6 +96,7 @@ export async function runTurn(
           tokensOut: a.ok ? usage?.outputTokens : undefined,
           data: a.ok ? undefined : { error: a.error?.slice(0, 200) },
         }),
+      deps.llmTimeoutMs,
     );
   };
 
@@ -227,6 +228,9 @@ export async function runTurn(
           } else if (p.type === "tool-call") dirty = true;
           else if (p.type === "finish-step") dirty = false;
           else if (p.type === "error") throw p.error;
+          // a timeout or cancel ends the stream with an abort part, not an error: still a failure
+          else if (p.type === "abort")
+            throw opts.abortSignal.reason ?? new DOMException("aborted", "AbortError");
         }
       } catch (e) {
         if (dirty) throw new Error("stream failed mid-step", { cause: e });

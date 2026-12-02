@@ -1,11 +1,13 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { createDb } from "@mujeeb/db";
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, expect, test } from "vitest";
 import type { ConversationDO } from "../src/conversation-do.ts";
+import { LIMIT } from "../src/limits.ts";
 import { signSession } from "../src/token.ts";
 import { verifyTurnstile } from "../src/turnstile.ts";
 import { ipKey } from "../src/util.ts";
+import { siteverify } from "./turnstile-stub.ts";
 
 const PASS = "1x0000000000000000000000000000000AA";
 const FAIL = "2x0000000000000000000000000000000AA";
@@ -17,23 +19,42 @@ beforeAll(async () => {
 });
 afterAll(() => db.tenant.deleteMany({ where: { slug } }));
 
-// Stand-in for Cloudflare's siteverify: Cloudflare's documented test secrets pass (1x) or fail (2x).
-const siteverify = async (_url: unknown, init?: RequestInit) => {
-  const secret = new URLSearchParams(String(init?.body)).get("secret") ?? "";
-  return Response.json({ success: secret.startsWith("1x") });
-};
-
 const rand = () => crypto.randomUUID();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const limitsOf = (name: string) => env.LIMITS.get(env.LIMITS.idFromName(name));
+const fill = (
+  name: string,
+  bucket: string,
+  { limit, windowMs }: { limit: number; windowMs: number },
+) => Promise.all(Array.from({ length: limit }, () => limitsOf(name).take(bucket, limit, windowMs)));
 
 test("take allows the limit, refuses the next, and resets in the next window", async () => {
-  const stub = env.LIMITS.get(env.LIMITS.idFromName(`ip:${rand()}`));
+  const stub = limitsOf(`ip:${rand()}`);
+  await sleep(205 - (Date.now() % 200)); // start of a 200 ms window, so the 3 takes share it
   expect([
     await stub.take("b", 2, 200),
     await stub.take("b", 2, 200),
     await stub.take("b", 2, 200),
   ]).toEqual([true, true, false]);
-  await new Promise((r) => setTimeout(r, 250));
+  await sleep(200);
   expect(await stub.take("b", 2, 200)).toBe(true);
+});
+
+test("the alarm keeps a counter in use, drops the idle one and then all storage", async () => {
+  const stub = limitsOf(`ip:${rand()}`);
+  await stub.take("old", 5, 60_000);
+  await stub.take("live", 5, 60_000);
+  await runInDurableObject(stub, async (i, state) => {
+    state.storage.sql.exec("UPDATE counters SET used = 0 WHERE bucket = 'old'");
+    await i.alarm();
+    expect(state.storage.sql.exec("SELECT bucket FROM counters").toArray()).toEqual([
+      { bucket: "live" },
+    ]);
+    state.storage.sql.exec("UPDATE counters SET used = 0");
+    await i.alarm();
+    expect(() => state.storage.sql.exec("SELECT * FROM counters").toArray()).toThrow();
+  });
+  expect(await stub.take("live", 5, 60_000)).toBe(true); // the live instance recreates its table
 });
 
 test("verifyTurnstile fails closed on a network error", async () => {
@@ -54,102 +75,153 @@ test("ipKey: compressed IPv6 to its /64, IPv4-mapped to the IPv4, IPv4 as is", (
 });
 
 test("a failed Turnstile check creates no conversation; the IP limit comes first", async () => {
-  const real = globalThis.fetch;
-  const spy = vi
-    .spyOn(globalThis, "fetch")
-    .mockImplementation(((u: never, i?: RequestInit) =>
-      String(u).includes("challenges.cloudflare.com") ? siteverify(u, i) : real(u, i)) as never);
-  const create = (ip: string, turnstileToken = "tok") =>
+  const create = (ip: string) =>
     exports.default.fetch(
       new Request(`https://e/v1/${slug}/conversations`, {
         method: "POST",
         headers: { "content-type": "application/json", "cf-connecting-ip": ip },
-        body: JSON.stringify({ channel: "web", turnstileToken }),
+        body: JSON.stringify({ channel: "web", turnstileToken: "tok" }),
       }),
     );
   const count = () => db.conversation.count({ where: { tenantId } });
+  const ip = `9.9.9.${Math.floor(Math.random() * 200)}`;
   try {
-    const ip = `9.9.9.${Math.floor(Math.random() * 200)}`;
-    const original = env.TURNSTILE_SECRET;
     env.TURNSTILE_SECRET = FAIL;
     expect((await create(ip)).status).toBe(403);
     expect(await count()).toBe(0);
-    env.TURNSTILE_SECRET = original;
+    env.TURNSTILE_SECRET = PASS;
     expect((await create(ip)).status).toBe(201);
     expect(await count()).toBe(1);
-    expect(
-      (
-        await exports.default.fetch(
-          new Request(`https://e/v1/${slug}/conversations`, {
-            method: "POST",
-            body: JSON.stringify({ channel: "web" }),
-          }),
-        )
-      ).status,
-    ).toBe(400);
-    // 10 per hour: 2 used above, 8 more pass, the next is 429 (before Turnstile is asked)
+    const noToken = await exports.default.fetch(
+      new Request(`https://e/v1/${slug}/conversations`, {
+        method: "POST",
+        body: JSON.stringify({ channel: "web" }),
+      }),
+    );
+    expect(noToken.status).toBe(400);
+    // 10 per hour: 2 used above, 8 more pass, then 429 even though Turnstile would also fail
     for (let i = 0; i < 8; i++) expect((await create(ip)).status).toBe(201);
+    env.TURNSTILE_SECRET = FAIL;
     expect((await create(ip)).status).toBe(429);
   } finally {
-    spy.mockRestore();
+    env.TURNSTILE_SECRET = PASS;
   }
 });
 
-const connect = async (run: ConversationDO["runTurn"], tenant = rand()) => {
+type Event = { type: string; code?: string; error?: string };
+const newSession = async (demoPhone?: string, tenant = rand(), ip = rand()) => {
   const id = rand();
   const token = await signSession(env.SESSION_SECRET, {
     id,
     exp: Date.now() + 1e6,
-    ip: rand(),
+    ip,
     tenantId: tenant,
+    demoPhone,
   });
-  const stub = env.CONVERSATION.get(env.CONVERSATION.idFromName(id));
-  await runInDurableObject(stub, (i: ConversationDO) => {
-    i.runTurn = run;
-  });
+  return { id, token };
+};
+const connect = async (
+  s: { id: string; token: string },
+  role = "chat",
+  run?: ConversationDO["runTurn"],
+) => {
+  if (run)
+    await runInDurableObject(
+      env.CONVERSATION.get(env.CONVERSATION.idFromName(s.id)),
+      (i: ConversationDO) => {
+        i.runTurn = run;
+      },
+    );
   const res = await exports.default.fetch(
-    new Request(`https://e/conversations/${id}/ws?role=chat`, {
-      headers: { Upgrade: "websocket", "sec-websocket-protocol": `mujeeb, ${token}` },
+    new Request(`https://e/conversations/${s.id}/ws?role=${role}`, {
+      headers: { Upgrade: "websocket", "sec-websocket-protocol": `mujeeb, ${s.token}` },
     }),
   );
-  const s = res.webSocket;
-  if (!s) throw new Error("no websocket");
-  s.accept();
-  const got: { type: string; code?: string }[] = [];
-  s.addEventListener("message", (e) => got.push(JSON.parse(e.data as string)));
-  const send = (text: string) => s.send(JSON.stringify({ type: "message", text }));
-  return { got, send };
+  const socket = res.webSocket;
+  if (!socket) throw new Error("no websocket");
+  socket.accept();
+  const got: Event[] = [];
+  socket.addEventListener("message", (e) => got.push(JSON.parse(e.data as string)));
+  return { got, send: (text: string) => socket.send(JSON.stringify({ type: "message", text })) };
 };
 const until = async (f: () => boolean) => {
-  for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 20));
+  for (let i = 0; i < 100 && !f(); i++) await sleep(20);
+};
+/** A turn that counts its runs. */
+const counting = () => {
+  const ran: string[] = [];
+  return {
+    ran,
+    run: (async (_d: unknown, _c: unknown, text: string) =>
+      void ran.push(text)) as ConversationDO["runTurn"],
+  };
 };
 
-test("over budget: the client gets busy and the turn never runs", async () => {
+test("over the per-minute IP limit: slow_down, and the tenant budget is untouched", async () => {
   const tenant = rand();
-  const stub = env.LIMITS.get(env.LIMITS.idFromName(`tenant:${tenant}`));
-  await Promise.all(Array.from({ length: 80 }, () => stub.take("turns", 80, 86_400_000)));
-  let calls = 0;
-  const c = await connect(async () => {
-    calls++;
-  }, tenant);
+  const ip = rand();
+  await fill(`ip:${ip}`, "turns", LIMIT.turnsPerIp);
+  const t = counting();
+  const c = await connect(await newSession(undefined, tenant, ip), "chat", t.run);
+  c.send("hi");
+  await until(() => c.got.length > 0);
+  expect(c.got).toEqual([{ type: "error", code: "slow_down" }]);
+  expect(t.ran).toEqual([]);
+  // a refused message never reached the tenant check: its first take still succeeds at limit 1
+  expect(await limitsOf(`tenant:${tenant}`).take("turns", 1, 86_400_000)).toBe(true);
+});
+
+test("over the daily IP limit: busy", async () => {
+  const ip = rand();
+  await fill(`ip:${ip}`, "turns-day", LIMIT.turnsPerIpDay);
+  const t = counting();
+  const c = await connect(await newSession(undefined, rand(), ip), "chat", t.run);
   c.send("hi");
   await until(() => c.got.length > 0);
   expect(c.got).toEqual([{ type: "busy" }]);
-  expect(calls).toBe(0);
+  expect(t.ran).toEqual([]);
 });
 
-test("a third waiting message is refused with slow_down", async () => {
+test("over budget: the client gets busy and the turn never runs", async () => {
+  const tenant = rand();
+  await fill(`tenant:${tenant}`, "turns", LIMIT.turnsPerTenant);
+  const t = counting();
+  const c = await connect(await newSession(undefined, tenant), "chat", t.run);
+  c.send("hi");
+  await until(() => c.got.length > 0);
+  expect(c.got).toEqual([{ type: "busy" }]);
+  expect(t.ran).toEqual([]);
+});
+
+test("a third waiting message is refused with slow_down, only to its sender; the slot frees after", async () => {
   let release = () => {};
   const gate = new Promise<void>((r) => (release = r));
   const ran: string[] = [];
-  const c = await connect(async (_d, _c, text) => {
+  const s = await newSession();
+  const c = await connect(s, "chat", async (_d, _c, text) => {
     ran.push(text);
     await gate;
   });
+  const bystander = await connect(s);
   for (const t of ["a", "b", "c", "d"]) c.send(t);
   await until(() => c.got.length > 0);
   expect(c.got).toEqual([{ type: "error", code: "slow_down" }]);
   release();
   await until(() => ran.length === 3);
   expect(ran).toEqual(["a", "b", "c"]);
+  await sleep(50);
+  c.send("e"); // the queue drained, so the slot is free again
+  await until(() => ran.length === 4);
+  expect(ran).toEqual(["a", "b", "c", "e"]);
+  expect(bystander.got).toEqual([]);
+});
+
+test("a message on a phone socket is refused as invalid", async () => {
+  const t = counting();
+  const s = await newSession("+971501234567");
+  const phone = await connect(s, "phone", t.run);
+  phone.send("hi");
+  await until(() => phone.got.length > 0);
+  expect(phone.got).toEqual([{ type: "error", error: "invalid message" }]);
+  expect(t.ran).toEqual([]);
 });

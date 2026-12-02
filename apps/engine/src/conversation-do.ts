@@ -37,6 +37,8 @@ export class ConversationDO extends DurableObject<Env> {
   private deps?: Deps;
   // Turns running or waiting. Reserved synchronously in webSocketMessage, released in a finally.
   private inFlight = 0;
+  // limit key -> when its current window ends, for windows a check found full (in memory only)
+  private full = new Map<string, number>();
 
   async fetch(request: Request): Promise<Response> {
     if (request.headers.get("Upgrade") !== "websocket") {
@@ -90,10 +92,23 @@ export class ConversationDO extends DurableObject<Env> {
     // stops at its check: it never reaches the next one, is never persisted, and gets no model call.
     this.turn = this.turn
       .then(async () => {
-        if (!(await take(this.env, `ip:${ip}`, "turns", LIMIT.turnsPerIp)))
-          return refuse(ws, { type: "error", code: "slow_down" });
-        if (!(await take(this.env, `tenant:${tenantId}`, "turns", LIMIT.turnsPerTenant)))
-          return refuse(ws, { type: "busy" });
+        const slow = { type: "error", code: "slow_down" };
+        const rules = [
+          [`ip:${ip}`, "turns", LIMIT.turnsPerIp, slow],
+          [`ip:${ip}`, "turns-day", LIMIT.turnsPerIpDay, { type: "busy" }],
+          [`tenant:${tenantId}`, "turns", LIMIT.turnsPerTenant, { type: "busy" }],
+        ] as const;
+        for (const [name, bucket, rule, refusal] of rules) {
+          const key = `${name}/${bucket}`;
+          // a window already known to be full is refused here, without a round trip
+          if ((this.full.get(key) ?? 0) > Date.now()) return refuse(ws, refusal);
+          const r = await take(this.env, name, bucket, rule);
+          if (r === "error") return refuse(ws, slow);
+          if (r === "over") {
+            this.full.set(key, (Math.floor(Date.now() / rule.windowMs) + 1) * rule.windowMs);
+            return refuse(ws, refusal);
+          }
+        }
         await this.runTurn(deps, { conversationId, storage: this.ctx.storage }, msg.text);
       })
       .catch((e) => {

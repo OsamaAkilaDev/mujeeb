@@ -9,6 +9,8 @@ export type Deps = {
   emit(event: { type: string; [k: string]: unknown }): void;
   /** Model fallback chain per tier (tests pass mock models). */
   chain(tier: Tier): ChainEntry[];
+  /** Per-attempt LLM timeout; tests shorten it. */
+  llmTimeoutMs?: number;
   /** Keeps background work (span writes) alive past the response. */
   waitUntil(p: Promise<unknown>): void;
   /** String env values only (secrets + URLs); bindings stay out. */
