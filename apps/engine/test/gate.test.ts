@@ -157,3 +157,31 @@ test("mask hides phone, email, Emirates ID and card number", () => {
     amountAed: 400,
   });
 });
+
+test("a foreign record reads the same as a missing one", async () => {
+  const order = await db.action.create({
+    data: {
+      tenantId,
+      name: "order_status",
+      description: "Order status",
+      kind: "read",
+      method: "GET",
+      authEnv: "TELCO_API_KEY",
+      urlTemplate: "{base}/orders/{orderId}",
+      inputSchema: { type: "object", properties: { orderId: { type: "string" } } },
+      outputFields: ["id", "status"],
+    },
+  });
+  const read = async (res: Response) => {
+    fetchSpy.mockResolvedValueOnce(res);
+    const r = await runAction(deps, ctx(true), order, { orderId: "o_1" });
+    return { r: JSON.stringify(r), audit: (await calls())[0] };
+  };
+  const missing = await read(Response.json({ error: "order not found" }, { status: 404 }));
+  const foreign = await read(Response.json({ id: "o_1", customerId: "c_ahmed" }));
+  expect(foreign.r).toBe(missing.r);
+  expect(foreign.audit).toMatchObject({
+    status: "refused",
+    reason: "record belongs to another customer",
+  });
+});

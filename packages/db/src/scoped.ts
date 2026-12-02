@@ -1,7 +1,13 @@
 // Type-only import: the same code runs on the Node client and the workerd client.
 import type { ActionCallStatus, Prisma, PrismaClient } from "./generated/prisma/client.ts";
 
-export type ChunkHit = { id: string; sourceId: string; content: string; score: number };
+export type ChunkHit = {
+  id: string;
+  sourceId: string;
+  title: string;
+  content: string;
+  score: number;
+};
 
 const RRF_K = 60;
 
@@ -41,6 +47,13 @@ export function scoped(db: PrismaClient, tenantId: string) {
       });
     },
 
+    conversationStatus(conversationId: string) {
+      return db.conversation.findFirst({
+        where: { id: conversationId, tenantId },
+        select: { status: true },
+      });
+    },
+
     lockOtp(conversationId: string, until: Date) {
       return db.conversation.updateMany({
         where: { id: conversationId, tenantId },
@@ -67,8 +80,9 @@ export function scoped(db: PrismaClient, tenantId: string) {
       conversationId: string;
       role: "customer" | "assistant";
       content: string;
-      citations?: string[];
+      citations?: Prisma.InputJsonValue;
       traceId?: string;
+      flagged?: boolean;
     }) {
       return db.message.create({ data: { ...row, tenantId } });
     },
@@ -88,9 +102,15 @@ export function scoped(db: PrismaClient, tenantId: string) {
       return db.action.findMany({ where: { tenantId, enabled: true } });
     },
 
+    /** The conversation as people said it, oldest first. Messages the guard flagged are left out. */
     async recentMessages(conversationId: string, n: number) {
       const rows = await db.message.findMany({
-        where: { tenantId, conversationId },
+        where: {
+          tenantId,
+          conversationId,
+          flagged: false,
+          role: { in: ["customer", "assistant", "agent"] },
+        },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: n,
       });
@@ -167,11 +187,12 @@ export function scoped(db: PrismaClient, tenantId: string) {
           ORDER BY rank DESC
           LIMIT ${pool}
         )
-        SELECT c.id, c."sourceId", c.content,
+        SELECT c.id, c."sourceId", s.title, c.content,
           (COALESCE(1.0 / (${RRF_K} + v.r), 0) + COALESCE(1.0 / (${RRF_K} + f.r), 0))::float8 AS score
         FROM v
         FULL JOIN f ON v.id = f.id
         JOIN "Chunk" c ON c.id = COALESCE(v.id, f.id)
+        JOIN "Source" s ON s.id = c."sourceId" AND s."tenantId" = c."tenantId"
         ORDER BY score DESC
         LIMIT ${k}`;
     },

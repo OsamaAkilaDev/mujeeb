@@ -105,13 +105,25 @@ export function systemPrompt(config: AgentConfig, ctx: PromptCtx): string {
   return [prefix, lang, pb, kn].filter(Boolean).join("\n\n");
 }
 
-/** Chunk ids for [cN] markers, unique, in order of first appearance; unknown refs ignored. */
-export function citations(text: string, refs: { ref: string; id: string }[]): string[] {
-  const ids = new Map(refs.map((r) => [r.ref, r.id]));
-  const out = new Set<string>();
-  for (const m of text.matchAll(/\[(c\d+)\]/g)) {
-    const id = ids.get(m[1] ?? "");
-    if (id) out.add(id);
-  }
-  return [...out];
+/** A knowledge chunk offered to the model this turn; `ref` is its [cN] marker. */
+export type Ref = { ref: string; id: string; title: string; content: string };
+export type Citation = { ref: string; chunkId: string; title: string; snippet: string };
+
+/** Sources for the [cN] markers in a reply, unique, in order of first appearance; unknown refs ignored. */
+export function citations(text: string, refs: Ref[]): Citation[] {
+  const cited = new Set([...text.matchAll(/\[(c\d+)\]/g)].map((m) => m[1]));
+  return [...cited].flatMap((ref) => {
+    const r = refs.find((x) => x.ref === ref);
+    // by code point: half an emoji is invalid JSON to Postgres
+    return r
+      ? [
+          {
+            ref: r.ref,
+            chunkId: r.id,
+            title: r.title,
+            snippet: [...r.content].slice(0, 160).join(""),
+          },
+        ]
+      : [];
+  });
 }

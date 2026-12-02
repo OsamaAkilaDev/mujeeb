@@ -1,11 +1,36 @@
 import { DurableObject } from "cloudflare:workers";
+import { scoped } from "@mujeeb/db";
 import { z } from "zod";
 import { runTurn } from "./agent/turn.ts";
 import { type Deps, depsFromEnv } from "./deps.ts";
 import { LIMIT, take } from "./limits.ts";
+import { modelChain } from "./llm/router.ts";
 import { Session } from "./token.ts";
+import { redact, withTimeout } from "./util.ts";
 
-const Inbound = z.object({ type: z.literal("message"), text: z.string().min(1).max(4000) });
+const Inbound = z.object({
+  type: z.literal("message"),
+  text: z.string().min(1).max(4000),
+  groqKey: z.unknown().optional(), // checked on its own, so a malformed key gets its own answer
+});
+const GroqKey = z
+  .string()
+  .regex(/^gsk_[A-Za-z0-9]{20,100}$/)
+  .optional();
+
+type Event = { type: string; [k: string]: unknown };
+type ErrorCode = "try_again" | "slow_down" | "key_rejected" | "invalid_message";
+const error = (code: ErrorCode): Event => ({ type: "error", code });
+
+/** A chat socket between connecting and the first message or error after its history. */
+type Joining = {
+  /** Events held back until the history is sent; null once it has been. */
+  queue: Event[] | null;
+  /** Message ids the history already showed. */
+  seen: Set<unknown>;
+  /** Joined in the middle of a streamed reply: gets no deltas of it, only the finished message. */
+  muted: boolean;
+};
 
 function parse(raw: string | ArrayBuffer) {
   if (typeof raw !== "string") return null;
@@ -14,13 +39,6 @@ function parse(raw: string | ArrayBuffer) {
   } catch {
     return null;
   }
-}
-
-/** A refusal goes only to the socket that sent the message. */
-function refuse(ws: WebSocket, event: { type: string; code?: string }) {
-  try {
-    ws.send(JSON.stringify(event));
-  } catch {} // socket already closing
 }
 
 /**
@@ -39,6 +57,61 @@ export class ConversationDO extends DurableObject<Env> {
   private inFlight = 0;
   // limit key -> when its current window ends, for windows a check found full (in memory only)
   private full = new Map<string, number>();
+  private joining = new Map<WebSocket, Joining>();
+  // a reply is part-way through streaming
+  private streaming = false;
+
+  private getDeps() {
+    this.deps ??= {
+      ...depsFromEnv(this.env),
+      emit: (event) => this.broadcast(event),
+      waitUntil: (p) => this.ctx.waitUntil(p.catch((e) => console.error("background", redact(e)))),
+    };
+    return this.deps;
+  }
+
+  /** The `history` event for a chat socket that just connected. Overridable for tests, like runTurn. */
+  async history(conversationId: string, tenantId: string): Promise<Event> {
+    const db = scoped(this.getDeps().db, tenantId);
+    const [conversation, rows] = await Promise.all([
+      db.conversationStatus(conversationId),
+      db.recentMessages(conversationId, 50),
+    ]);
+    if (!conversation) throw new Error("conversation not found");
+    return {
+      type: "history",
+      status: conversation.status,
+      messages: rows.map((m) => ({
+        id: m.id,
+        role: m.role,
+        text: m.content,
+        // rows from before citations were displayable hold plain id strings
+        citations: Array.isArray(m.citations)
+          ? m.citations.filter((c) => c && typeof c === "object")
+          : [],
+      })),
+    };
+  }
+
+  /**
+   * History first, then live events. Everything sent to this socket while the query runs is queued
+   * (so nothing is lost), then replayed minus the messages the history already has.
+   */
+  private async join(ws: WebSocket, conversationId: string, tenantId: string) {
+    const j: Joining = { queue: [], seen: new Set(), muted: false };
+    this.joining.set(ws, j);
+    const first = await withTimeout(this.history(conversationId, tenantId), 10_000).catch((e) => {
+      console.error("history failed", redact(e));
+      return error("try_again");
+    });
+    // No await from here on, so no event can slip in between.
+    const queued = j.queue ?? [];
+    j.queue = null;
+    j.muted = this.streaming;
+    for (const m of (first.messages ?? []) as { id: string }[]) j.seen.add(m.id);
+    for (const e of [first, ...queued])
+      if (e.type !== "message" || !j.seen.has(e.id)) this.send(ws, e);
+  }
 
   async fetch(request: Request): Promise<Response> {
     if (request.headers.get("Upgrade") !== "websocket") {
@@ -60,6 +133,7 @@ export class ConversationDO extends DurableObject<Env> {
       ip: session.ip,
       tenantId: session.tenantId,
     });
+    if (role === "chat") this.ctx.waitUntil(this.join(server, conversationId, session.tenantId));
     return new Response(null, {
       status: 101,
       webSocket: client,
@@ -70,55 +144,59 @@ export class ConversationDO extends DurableObject<Env> {
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     const msg = parse(raw);
     // only the chat socket talks to the agent; the phone socket is receive-only
-    if (!msg || !this.ctx.getTags(ws).includes("chat")) {
-      ws.send(JSON.stringify({ type: "error", error: "invalid message" }));
-      return;
-    }
+    if (!msg || !this.ctx.getTags(ws).includes("chat"))
+      return this.send(ws, error("invalid_message"));
+    const key = GroqKey.safeParse(msg.groqKey);
+    if (!key.success) return this.send(ws, error("key_rejected"));
+    const groqKey = key.data;
     const { conversationId, ip, tenantId } = ws.deserializeAttachment() as {
       conversationId: string;
       ip: string;
       tenantId: string;
     };
-    this.deps ??= {
-      ...depsFromEnv(this.env),
-      emit: (event) => this.broadcast(event),
-      waitUntil: (p) => this.ctx.waitUntil(p.catch((e) => console.error("background", e))),
-    };
-    const deps = this.deps;
+    // A visitor's own key lives in this call only, and that turn can reach no other key.
+    const deps: Deps = groqKey
+      ? {
+          ...this.getDeps(),
+          chain: (tier) => modelChain({ GROQ_API_KEY: "" }, tier, groqKey),
+        }
+      : this.getDeps();
     // Cap: one running plus LIMIT.waitingTurns waiting. No await before the reservation.
-    if (this.inFlight > LIMIT.waitingTurns) return refuse(ws, { type: "error", code: "slow_down" });
+    if (this.inFlight > LIMIT.waitingTurns) return this.send(ws, error("slow_down"));
     this.inFlight++;
     // Checks run inside the chain so turns keep their arrival order. A refused message
     // stops at its check: it never reaches the next one, is never persisted, and gets no model call.
     this.turn = this.turn
       .then(async () => {
-        const slow = { type: "error", code: "slow_down" };
-        const rules = [
+        const slow = error("slow_down");
+        const all = [
           [`ip:${ip}`, "turns", LIMIT.turnsPerIp, slow],
           [`ip:${ip}`, "turns-day", LIMIT.turnsPerIpDay, { type: "busy" }],
           [`tenant:${tenantId}`, "turns", LIMIT.turnsPerTenant, { type: "busy" }],
         ] as const;
+        // the daily limits protect our keys, so a turn on the visitor's own key skips them
+        const rules = groqKey ? all.slice(0, 1) : all;
         // windows already known to be full are refused before any take, without a round trip
         const now = Date.now();
         for (const [name, bucket, , refusal] of rules)
-          if ((this.full.get(`${name}/${bucket}`) ?? 0) > now) return refuse(ws, refusal);
+          if ((this.full.get(`${name}/${bucket}`) ?? 0) > now) return this.send(ws, refusal);
         for (const [name, bucket, rule, refusal] of rules) {
           const at = Date.now(); // read before the call: a window must not be remembered past its end
           const r = await take(this.env, name, bucket, rule);
-          if (r === "error") return refuse(ws, slow);
+          if (r === "error") return this.send(ws, slow);
           if (r === "over") {
             this.full.set(
               `${name}/${bucket}`,
               (Math.floor(at / rule.windowMs) + 1) * rule.windowMs,
             );
-            return refuse(ws, refusal);
+            return this.send(ws, refusal);
           }
         }
         await this.runTurn(deps, { conversationId, storage: this.ctx.storage }, msg.text);
       })
       .catch((e) => {
-        console.error("turn failed", e);
-        this.broadcast({ type: "error", error: "try again" });
+        console.error("turn failed", redact(e));
+        this.broadcast(error("try_again"));
       })
       .finally(() => {
         this.inFlight--;
@@ -127,13 +205,29 @@ export class ConversationDO extends DurableObject<Env> {
   }
 
   async webSocketClose(ws: WebSocket, code: number, reason: string) {
+    this.joining.delete(ws);
     try {
       ws.close(code, reason);
     } catch {} // already closed
   }
 
-  private broadcast(event: { type: string; [k: string]: unknown }) {
-    const data = JSON.stringify(event);
+  /** Everything a socket receives goes through here, so nothing can overtake its history. */
+  private send(ws: WebSocket, event: Event) {
+    const queue = this.joining.get(ws)?.queue;
+    if (queue) {
+      // deltas are never replayed: the finished message carries the whole text
+      if (event.type !== "delta") queue.push(event);
+      return;
+    }
+    try {
+      ws.send(JSON.stringify(event));
+    } catch {} // a socket mid-close must not stop delivery to the others
+  }
+
+  private broadcast(event: Event) {
+    const ends = event.type === "message" || event.type === "error";
+    if (ends) this.streaming = false;
+    else if (event.type === "delta") this.streaming = true;
     const otp = event.type === "otp";
     for (const socket of this.ctx.getWebSockets(otp ? "phone" : undefined)) {
       // a code goes only to the phone of the persona it was issued for
@@ -142,9 +236,17 @@ export class ConversationDO extends DurableObject<Env> {
         (socket.deserializeAttachment() as { demoPhone?: string }).demoPhone !== event.phone
       )
         continue;
-      try {
-        socket.send(data);
-      } catch {} // a socket mid-close must not stop delivery to the others
+      const j = this.joining.get(socket);
+      if (j && !j.queue) {
+        if (event.type === "delta" && j.muted) continue;
+        if (ends) {
+          // Turns are serial, so at most one message can be in the history before its broadcast,
+          // and it is the next one. After it the socket is an ordinary one.
+          this.joining.delete(socket);
+          if (j.seen.has(event.id)) continue;
+        }
+      }
+      this.send(socket, event);
     }
   }
 }

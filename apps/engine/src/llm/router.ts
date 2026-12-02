@@ -110,6 +110,13 @@ const retryAfterMs = (e: APICallError) => {
 
 const unwrap = (e: unknown) => (RetryError.isInstance(e) ? e.lastError : e);
 
+/** The provider refused the API key itself (also when that error is wrapped by another). */
+export const keyRejected = (e: unknown): boolean => {
+  for (let x = e; x instanceof Error; x = RetryError.isInstance(x) ? x.lastError : x.cause)
+    if (APICallError.isInstance(x) && (x.statusCode === 401 || x.statusCode === 403)) return true;
+  return false;
+};
+
 const shouldMoveOn = (e: unknown): boolean => {
   if (e instanceof Error && (e.name === "AbortError" || e.name === "TimeoutError")) return true;
   if (!APICallError.isInstance(e)) return false;

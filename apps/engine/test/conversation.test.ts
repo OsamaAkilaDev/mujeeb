@@ -1,9 +1,10 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { createDb } from "@mujeeb/db";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { rimalConfig } from "../../../scripts/configs.ts";
 import type { ConversationDO } from "../src/conversation-do.ts";
+import { LIMIT } from "../src/limits.ts";
 import { signSession } from "../src/token.ts";
 
 const db = createDb(env);
@@ -147,7 +148,9 @@ test("two messages sent back to back produce two turns in order", async () => {
   const log: string[] = [];
   const done = new Promise<void>((resolve) =>
     socket.addEventListener("message", (e) => {
-      log.push(JSON.parse(e.data as string).text);
+      const ev = JSON.parse(e.data as string);
+      if (ev.type === "history") return;
+      log.push(ev.text);
       if (log.length === 4) resolve();
     }),
   );
@@ -185,7 +188,7 @@ test("a code for another phone never reaches this session's phone socket", async
   const phone = await open(id, token, "phone", "message");
   chat.s.send(JSON.stringify({ type: "message", text: "hi" }));
   expect((await phone.done).map((e) => e.type === "otp" && e.phone)).toEqual([fatima.phone, false]);
-  expect((await chat.done).map((e) => e.type)).toEqual(["message"]);
+  expect((await chat.done).map((e) => e.type)).toEqual(["history", "message"]);
 });
 
 test("phone role without a persona is 403", async () => {
@@ -213,4 +216,155 @@ test("an expired or altered token is 401", async () => {
     exp: Date.now() + 1e6,
   });
   expect((await ws(id, other)).status).toBe(401);
+});
+
+type Ev = {
+  type: string;
+  id?: string;
+  code?: string;
+  status?: string;
+  messages?: { id: string }[];
+};
+const stubOf = (id: string) => env.CONVERSATION.get(env.CONVERSATION.idFromName(id));
+const join = async (id: string, token: string, role = "chat") => {
+  const s = (await ws(id, token, role)).webSocket;
+  if (!s) throw new Error("no websocket");
+  s.accept();
+  const got: Ev[] = [];
+  s.addEventListener("message", (e) => void got.push(JSON.parse(e.data as string)));
+  return { got, send: (m: object) => s.send(JSON.stringify({ type: "message", ...m })) };
+};
+const until = (f: () => boolean) => vi.waitFor(() => expect(f()).toBe(true), 5000);
+
+test("a reconnecting chat socket gets the history", async () => {
+  const { id, token } = await persona(fatima);
+  const { tenantId } = await db.conversation.findUniqueOrThrow({ where: { id } });
+  const cite = { ref: "c1", chunkId: "k", title: "Roaming", snippet: "Roaming costs" };
+  const rows = [
+    { role: "customer", content: "one" },
+    { role: "customer", content: "bad", flagged: true },
+    { role: "assistant", content: "two [c1]", citations: [cite] },
+    { role: "assistant", content: "old", citations: ["chunk-id"] },
+    { role: "system", content: "internal" },
+  ] as const;
+  for (const [i, r] of rows.entries())
+    await db.message.create({
+      data: {
+        ...r,
+        citations: "citations" in r ? [...r.citations] : undefined,
+        tenantId,
+        conversationId: id,
+        createdAt: new Date(Date.now() + i),
+      },
+    });
+  const phone = await join(id, token, "phone");
+  const chat = await join(id, token);
+  await until(() => chat.got.length > 0);
+  expect(chat.got).toEqual([
+    {
+      type: "history",
+      status: "bot",
+      messages: [
+        { id: expect.any(String), role: "customer", text: "one", citations: [] },
+        { id: expect.any(String), role: "assistant", text: "two [c1]", citations: [cite] },
+        { id: expect.any(String), role: "assistant", text: "old", citations: [] },
+      ],
+    },
+  ]);
+  expect(phone.got).toEqual([]);
+});
+
+test("events during the history query come after it, once, with no half-streamed reply", async () => {
+  const { id, token } = await persona(fatima);
+  const loads: ((h: { type: string; [k: string]: unknown }) => void)[] = [];
+  const emits: ((e: object) => void)[] = [];
+  await runInDurableObject(stubOf(id), (i: ConversationDO) => {
+    i.history = () => new Promise((r) => void loads.push(r));
+    i.runTurn = (deps) =>
+      new Promise<void>((done) => {
+        emits.push((e) => ((e as Ev).type === "end" ? done() : deps.emit(e as Ev)));
+      });
+  });
+  const load = (n: number, ...ids: string[]) =>
+    runInDurableObject(stubOf(id), () =>
+      loads[n]?.({ type: "history", status: "bot", messages: ids.map((x) => ({ id: x })) }),
+    );
+  const emit = (...events: object[]) =>
+    runInDurableObject(stubOf(id), () => {
+      for (const e of events) emits[0]?.(e);
+    });
+  const first = await join(id, token);
+  first.send({ text: "hi" });
+  await until(() => emits.length === 1);
+  await load(0);
+  await until(() => first.got.length === 1);
+  await emit({ type: "message", id: "m1" }, { type: "delta", text: "He" });
+
+  const late = await join(id, token); // joins mid-reply
+  await until(() => loads.length === 2);
+  await emit({ type: "delta", text: "llo" }, { type: "message", id: "m2" });
+  await emit({ type: "message", id: "m3" }, { type: "delta", text: "By" });
+  await load(1, "m1", "m2", "m4"); // the snapshot misses m3, and has m4 before its broadcast
+  await until(() => late.got.length === 2);
+  await emit({ type: "delta", text: "e" }, { type: "message", id: "m4" });
+  await emit({ type: "delta", text: "New" }, { type: "message", id: "m5" }, { type: "end" });
+  await until(() => late.got.some((e) => e.id === "m5"));
+  expect(late.got.map((e) => e.id ?? e.type)).toEqual(["history", "m3", "delta", "m5"]);
+  expect(first.got.filter((e) => e.type === "delta")).toHaveLength(5);
+});
+
+test("a failed history query sends try_again and keeps the socket usable", async () => {
+  const { id, token } = await persona(fatima);
+  await runInDurableObject(stubOf(id), (i: ConversationDO) => {
+    i.history = () => Promise.reject(new Error("db down"));
+    i.runTurn = async (deps) => deps.emit({ type: "message", id: "m1" });
+  });
+  const chat = await join(id, token);
+  await until(() => chat.got.length > 0);
+  chat.send({ text: "hi" });
+  await until(() => chat.got.length > 1);
+  expect(chat.got).toEqual([
+    { type: "error", code: "try_again" },
+    { type: "message", id: "m1" },
+  ]);
+});
+
+test("a rejected visitor key says so and never uses the shared chain", async () => {
+  const { id, token } = await persona(fatima);
+  const { tenantId } = await db.conversation.findUniqueOrThrow({ where: { id } });
+  // the daily budget is spent: a turn on the visitor's own key doesn't need it
+  const { limit, windowMs } = LIMIT.turnsPerTenant;
+  const counter = env.LIMITS.get(env.LIMITS.idFromName(`tenant:${tenantId}`));
+  for (let i = 0; i < limit; i++) await counter.take("turns", limit, windowMs);
+
+  const key = `gsk_${"a1B2".repeat(10)}`;
+  const auth: (string | null)[] = [];
+  const pass = globalThis.fetch;
+  const spy = vi.spyOn(globalThis, "fetch").mockImplementation((async (
+    url: string,
+    init?: RequestInit,
+  ) => {
+    if (!/groq|googleapis|openrouter/.test(String(url))) return pass(url, init);
+    auth.push(new Headers(init?.headers).get("authorization"));
+    return Response.json({ error: { message: "Invalid API Key" } }, { status: 401 });
+  }) as typeof fetch);
+  try {
+    const chat = await join(id, token);
+    await until(() => chat.got.length === 1);
+    chat.send({ text: "hi" }); // no key: refused, and the refusal is remembered
+    await until(() => chat.got.length === 2);
+    chat.send({ text: "hi", groqKey: "gsk_short" });
+    await until(() => chat.got.length === 3);
+    expect(auth).toEqual([]);
+    chat.send({ text: "hi", groqKey: key });
+    await until(() => chat.got.length === 4);
+    expect(chat.got.slice(1)).toEqual([
+      { type: "busy" },
+      { type: "error", code: "key_rejected" },
+      { type: "error", code: "key_rejected" },
+    ]);
+    expect(auth).toEqual([`Bearer ${key}`]);
+  } finally {
+    spy.mockRestore();
+  }
 });

@@ -13,10 +13,16 @@ import { type TurnCtx, toolsFor } from "../actions/gate.ts";
 import { mask } from "../actions/mask.ts";
 import type { Deps } from "../deps.ts";
 import { searchKnowledge } from "../knowledge/ingest.ts";
-import { type CallOpts, TIER_TIMEOUT_MS, type Tier, withFallback } from "../llm/router.ts";
-import { hasArabic } from "../util.ts";
+import {
+  type CallOpts,
+  keyRejected,
+  TIER_TIMEOUT_MS,
+  type Tier,
+  withFallback,
+} from "../llm/router.ts";
+import { hasArabic, redact } from "../util.ts";
 import { parseConfig } from "./config.ts";
-import { citations, systemPrompt } from "./prompt.ts";
+import { type Citation, citations, systemPrompt } from "./prompt.ts";
 
 const SAFE_REPLY = {
   en: "I can't help with that request.",
@@ -45,9 +51,8 @@ export async function runTurn(
   // The one unscoped read: ids are unguessable and the socket is token-gated.
   const conversation = await deps.db.conversation
     .findUnique({ where: { id: conversationId } })
-    .catch((e) => void console.error("conversation read failed", e));
-  if (conversation === undefined) return deps.emit({ type: "error", error: "try again" });
-  if (!conversation) return deps.emit({ type: "error", error: "conversation not found" });
+    .catch((e) => void console.error("conversation read failed", redact(e)));
+  if (!conversation) return deps.emit({ type: "error", code: "try_again" });
   const { tenantId } = conversation;
   const db = scoped(deps.db, tenantId);
   const traceId = crypto.randomUUID();
@@ -58,16 +63,26 @@ export async function runTurn(
       data: s.data === undefined ? undefined : (mask(s.data) as Prisma.InputJsonValue),
     });
 
+  // On a visitor's own key the chain holds nothing else. Guard and route normally fail open, but a
+  // rejected key ends the turn at the first call that hits it.
+  const ownKey = deps.chain("main").every((c) => c.provider === "groq-byok");
+  const badKey = (e: unknown) => ownKey && keyRejected(e);
+
   // Persist, then broadcast. A failed write fails the turn with nothing broadcast.
-  const say = async (role: "customer" | "assistant", content: string, refs: string[] = []) => {
+  const say = async (
+    role: "customer" | "assistant",
+    content: string,
+    { cites = [], flagged }: { cites?: Citation[]; flagged?: boolean } = {},
+  ) => {
     const row = await db.addMessage({
       conversationId,
       role,
       content,
       traceId,
-      citations: role === "assistant" ? refs : undefined,
+      citations: role === "assistant" ? cites : undefined,
+      flagged,
     });
-    deps.emit({ type: "message", role, id: row.id, text: content, citations: refs });
+    deps.emit({ type: "message", role, id: row.id, text: content, citations: cites });
   };
 
   /** withFallback over the tier's chain; every attempt becomes a span (no prompts, no outputs). */
@@ -112,10 +127,13 @@ export async function runTurn(
         out: /malicious|jailbreak|injection/i.test(out) || Number(out) >= 0.5,
         usage: r.usage,
       };
-    }).catch(() => false);
+    }).catch((e) => {
+      if (badKey(e)) throw e;
+      return false;
+    });
 
     // 2. Persist the customer message.
-    await say("customer", text);
+    await say("customer", text, { flagged });
     if (flagged) {
       const lang = conversation.language === "ar" || hasArabic(text) ? "ar" : "en";
       return await say("assistant", SAFE_REPLY[lang]);
@@ -134,13 +152,10 @@ export async function runTurn(
     ]);
     if (!configRow) throw new Error("no published config");
     const config = parseConfig(configRow.config);
-    const messages: ModelMessage[] = rows.flatMap((m): ModelMessage[] =>
-      m.role === "customer"
-        ? [{ role: "user", content: m.content }]
-        : m.role === "assistant" || m.role === "agent"
-          ? [{ role: "assistant", content: m.content }]
-          : [],
-    );
+    const messages: ModelMessage[] = rows.map((m) => ({
+      role: m.role === "customer" ? "user" : "assistant",
+      content: m.content,
+    }));
 
     // 4. Route. If every provider fails, a heuristic keeps the turn going.
     const route: Route = await llm("llm", "route", "small", async (lm, opts) => {
@@ -152,27 +167,36 @@ export async function runTurn(
         ...opts,
       });
       return { out: r.output, usage: r.usage };
-    }).catch(() => ({
-      intent: "other",
-      lang: hasArabic(text) ? "ar" : "en",
-      dialect: hasArabic(text) ? "msa" : "en",
-      needsKnowledge: true,
-      searchQuery: text,
-    }));
+    }).catch((e) => {
+      if (badKey(e)) throw e;
+      return {
+        intent: "other",
+        lang: hasArabic(text) ? "ar" : "en",
+        dialect: hasArabic(text) ? "msa" : "en",
+        needsKnowledge: true,
+        searchQuery: text,
+      };
+    });
     const playbook = config.playbooks.find((p) => p.intent === route.intent);
 
-    // 5. Retrieve.
+    // 5. Retrieve. If it fails, the turn goes on without knowledge.
     let knowledge: NonNullable<TurnCtx["refs"]> = [];
     if (route.needsKnowledge) {
       const t0 = Date.now();
-      const hits = await searchKnowledge(deps, tenantId, route.searchQuery, route.lang);
-      knowledge = hits.map((h, i) => ({ ref: `c${i + 1}`, id: h.id, content: h.content }));
-      span({
-        kind: "retrieval",
-        name: "search_knowledge",
-        ms: Date.now() - t0,
-        data: { hits: hits.length },
-      });
+      let data: Span["data"];
+      try {
+        const hits = await searchKnowledge(deps, tenantId, route.searchQuery, route.lang);
+        knowledge = hits.map(({ id, title, content }, i) => ({
+          ref: `c${i + 1}`,
+          id,
+          title,
+          content,
+        }));
+        data = { hits: hits.length };
+      } catch (e) {
+        data = { error: String(e).slice(0, 200) };
+      }
+      span({ kind: "retrieval", name: "search_knowledge", ms: Date.now() - t0, data });
     }
 
     // 6. Answer, streamed.
@@ -217,6 +241,7 @@ export async function runTurn(
           stepsDone = baseSteps + stepNumber;
           return undefined;
         },
+        onError: () => {}, // the default logs the whole error, request details included; we throw it below
         ...opts,
       });
       try {
@@ -228,6 +253,14 @@ export async function runTurn(
           } else if (p.type === "tool-call") dirty = true;
           else if (p.type === "finish-step") dirty = false;
           else if (p.type === "error") throw p.error;
+          // the SDK hands the failure to the model and the turn goes on
+          else if (p.type === "tool-error")
+            span({
+              kind: "tool",
+              name: p.toolName,
+              ms: 0,
+              data: { error: String(p.error).slice(0, 200) },
+            });
           // a timeout or cancel ends the stream with an abort part, not an error: still a failure
           else if (p.type === "abort")
             throw opts.abortSignal.reason ?? new DOMException("aborted", "AbortError");
@@ -259,10 +292,10 @@ export async function runTurn(
     }
 
     // 7. Persist, then broadcast.
-    await say("assistant", reply, citations(reply, ctx.refs ?? []));
+    await say("assistant", reply, { cites: citations(reply, ctx.refs ?? []) });
   } catch (e) {
     span({ kind: "llm", name: "turn_failed", ms: 0, data: { error: String(e).slice(0, 200) } });
-    deps.emit({ type: "error", error: "try again" });
+    deps.emit({ type: "error", code: badKey(e) ? "key_rejected" : "try_again" });
   } finally {
     // 8. Spans, off the response path.
     if (spans.length)

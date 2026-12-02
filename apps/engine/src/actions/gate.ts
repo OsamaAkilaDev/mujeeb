@@ -3,8 +3,10 @@ import { type JSONSchema7, jsonSchema, type Tool, tool } from "ai";
 import { z } from "zod";
 import type { AgentConfig } from "../agent/config.ts";
 import { verifyCustomer } from "../agent/otp.ts";
+import type { Ref } from "../agent/prompt.ts";
 import type { Deps } from "../deps.ts";
 import { searchKnowledge } from "../knowledge/ingest.ts";
+import { LIMIT } from "../limits.ts";
 import { sha256 } from "../util.ts";
 import { buildRequest, foreignRecord, pick, Refusal } from "./execute.ts";
 import { mask } from "./mask.ts";
@@ -17,7 +19,7 @@ export type TurnCtx = {
   verifiedCustomer?: { id: string; telcoCustomerId: string; name: string };
   storage: DurableObjectStorage;
   /** Knowledge refs (c1..cN) cited this turn; search_knowledge appends to it. */
-  refs?: { ref: string; id: string; content: string }[];
+  refs?: Ref[];
 };
 
 export type ActionResult = {
@@ -25,6 +27,11 @@ export type ActionResult = {
   data?: Record<string, unknown>;
   message?: string;
 };
+
+const telcoFailed = (status: number): ActionResult => ({
+  status: "error",
+  message: `The request failed (telco ${status}).`,
+});
 
 const json = (v: unknown) => mask(v) as Prisma.InputJsonValue;
 
@@ -134,10 +141,14 @@ export async function runAction(
   }
   if (!res.ok) {
     await record("error", `telco ${res.status}`);
-    return { status: "error", message: `The request failed (telco ${res.status}).` };
+    return telcoFailed(res.status);
   }
   const body: unknown = await res.json().catch(() => null);
-  if (foreignRecord(body, customer)) return refuse("record belongs to another customer");
+  if (foreignRecord(body, customer)) {
+    const refused = await refuse("record belongs to another customer");
+    // On a read the model must not learn that the record exists: same result as a telco 404.
+    return action.kind === "read" ? telcoFailed(404) : refused;
+  }
 
   // 6. audit (masked), then hand the model only the mapped fields
   await record("ok", undefined, body);
@@ -170,10 +181,10 @@ export function toolsFor(deps: Deps, ctx: TurnCtx, actions: Action[]): Record<st
       ctx.refs ??= [];
       const refs = ctx.refs;
       // Refs continue the turn's numbering, so citations() can map [cN] back to chunk ids.
-      const found = hits.map(({ id, content }) => {
+      const found = hits.map(({ id, title, content }) => {
         let r = refs.find((x) => x.id === id);
         if (!r) {
-          r = { ref: `c${refs.length + 1}`, id, content };
+          r = { ref: `c${refs.length + 1}`, id, title, content };
           refs.push(r);
         }
         return { ref: r.ref, content };
@@ -213,5 +224,16 @@ export function toolsFor(deps: Deps, ctx: TurnCtx, actions: Action[]): Record<st
       return { status: "ok", message: "A human agent will take over shortly." };
     },
   });
+
+  // Every execution in the turn counts, built-ins too. One toolsFor call serves the whole turn,
+  // so the count carries over when the answer resumes on another model.
+  let calls = 0;
+  for (const t of Object.values(tools)) {
+    const run = t.execute;
+    t.execute = (input, options) =>
+      ++calls > LIMIT.toolCallsPerTurn
+        ? { status: "refused", message: "Too many steps. Answer the customer now." }
+        : run?.(input, options);
+  }
   return tools;
 }

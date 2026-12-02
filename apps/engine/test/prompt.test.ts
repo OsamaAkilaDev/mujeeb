@@ -24,12 +24,15 @@ test("blocked topic canned reply is present", () => {
   expect(p).toContain(config.topics.blocked[0]?.reply.ar ?? "");
 });
 
-test("citations map markers to ids in order of first use, ignoring unknown", () => {
+test("citations resolve markers in order of first use, ignoring unknown", () => {
   const refs = [
-    { ref: "c1", id: "chunk-a" },
-    { ref: "c2", id: "chunk-b" },
+    { ref: "c1", id: "chunk-a", title: "A", content: "short" },
+    { ref: "c2", id: "chunk-b", title: "B", content: `${"x".repeat(159)}😀y` },
   ];
-  expect(citations("نعم [c2] و [c1] و [c2] [c9]", refs)).toEqual(["chunk-b", "chunk-a"]);
+  expect(citations("نعم [c2] و [c1] و [c2] [c9]", refs)).toEqual([
+    { ref: "c2", chunkId: "chunk-b", title: "B", snippet: `${"x".repeat(159)}😀` },
+    { ref: "c1", chunkId: "chunk-a", title: "A", snippet: "short" },
+  ]);
 });
 
 test("out-of-hours instruction follows Dubai time, incl. UTC day boundary and Fri 14:00 edge", () => {

@@ -1,6 +1,9 @@
+import { GROQ_KEYS } from "../util.ts";
+
 // Order matters: Emirates ID before card (both are long digit runs), card before phone.
 // ponytail: a 13-15 digit "00..." international phone is labelled [card]; it is still masked.
 const PATTERNS: [RegExp, string][] = [
+  [GROQ_KEYS, "[groq_key]"],
   [/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[email]"],
   [/\b784[\s-]?\d{4}[\s-]?\d{7}[\s-]?\d\b/g, "[emirates_id]"],
   [/\b\d(?:[\s-]?\d){12,18}\b/g, "[card]"],
@@ -8,7 +11,7 @@ const PATTERNS: [RegExp, string][] = [
   [/\+\d(?:[\s-]?\d){8,14}\b/g, "[phone]"],
 ];
 
-/** Replaces phones, emails, Emirates IDs and card numbers anywhere in a JSON-like value. */
+/** Replaces Groq keys, phones, emails, Emirates IDs and card numbers anywhere in a JSON-like value. */
 export function mask(value: unknown): unknown {
   if (typeof value === "string")
     return PATTERNS.reduce((s, [re, token]) => s.replace(re, token), value);

@@ -9,6 +9,7 @@ export const LIMIT = {
   turnsPerIpDay: { limit: 20, windowMs: DAY }, // one visitor can't drain the tenant's budget
   turnsPerTenant: { limit: 80, windowMs: DAY }, // resets 00:00 UTC
   waitingTurns: 2, // besides the one running
+  toolCallsPerTurn: 8,
 } as const;
 
 const KEEP_MS = 25 * HOUR;

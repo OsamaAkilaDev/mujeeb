@@ -33,3 +33,17 @@ export function ipKey(ip: string | undefined) {
     .map((g) => Number.parseInt(g, 16).toString(16))
     .join(":");
 }
+
+export const GROQ_KEYS = /gsk_[A-Za-z0-9]+/g;
+
+/** An error as a loggable string: no attached request details, no Groq keys. */
+export const redact = (e: unknown) =>
+  String(e instanceof Error ? (e.stack ?? e) : e).replace(GROQ_KEYS, "[groq_key]");
+
+export const withTimeout = <T>(p: Promise<T>, ms: number): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+};

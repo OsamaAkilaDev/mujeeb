@@ -64,11 +64,13 @@ chat.addEventListener("message", (e) => {
     process.stdout.write(ev.text);
   } else if (ev.type === "message" && ev.role === "assistant") {
     if (!streaming) process.stdout.write(`bot> ${ev.text}`);
-    const refs = ev.citations?.length ? `  [sources: ${ev.citations.join(", ")}]` : "";
+    const refs = ev.citations?.length
+      ? `  [sources: ${ev.citations.map((c: { title: string }) => c.title).join(", ")}]`
+      : "";
     console.log(refs);
     streaming = false;
   } else if (ev.type === "status") console.log(`[status] ${ev.status}`);
-  else if (ev.type === "error") console.log(`[error] ${ev.error}`);
+  else if (ev.type === "error") console.log(`[error] ${ev.code}`);
 });
 phoneSocket?.addEventListener("message", (e) => {
   const ev = JSON.parse(String(e.data));

@@ -1,5 +1,6 @@
 import { createDb, type PrismaClient } from "@mujeeb/db";
 import { type ChainEntry, modelChain, type Tier } from "./llm/router.ts";
+import { withTimeout } from "./util.ts";
 
 export type Deps = {
   db: PrismaClient;
@@ -20,7 +21,7 @@ export type Deps = {
 export const depsFromEnv = (env: Env): Deps => ({
   db: createDb(env),
   async embed(texts) {
-    const res = await env.AI.run("@cf/baai/bge-m3", { text: texts });
+    const res = await withTimeout(env.AI.run("@cf/baai/bge-m3", { text: texts }), 10_000);
     return (res as { data: number[][] }).data;
   },
   fetch: (input, init) => fetch(input, init),

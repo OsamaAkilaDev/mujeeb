@@ -108,7 +108,7 @@ test("a failed Turnstile check creates no conversation; the IP limit comes first
   }
 });
 
-type Event = { type: string; code?: string; error?: string };
+type Event = { type: string; code?: string };
 const newSession = async (demoPhone?: string, tenant = rand(), ip = rand()) => {
   const id = rand();
   const token = await signSession(env.SESSION_SECRET, {
@@ -130,6 +130,8 @@ const connect = async (
       env.CONVERSATION.get(env.CONVERSATION.idFromName(s.id)),
       (i: ConversationDO) => {
         i.runTurn = run;
+        // these sessions have no conversation row
+        i.history = async () => ({ type: "history", status: "bot", messages: [] });
       },
     );
   const res = await exports.default.fetch(
@@ -141,7 +143,10 @@ const connect = async (
   if (!socket) throw new Error("no websocket");
   socket.accept();
   const got: Event[] = [];
-  socket.addEventListener("message", (e) => got.push(JSON.parse(e.data as string)));
+  socket.addEventListener("message", (e) => {
+    const ev = JSON.parse(e.data as string);
+    if (ev.type !== "history") got.push(ev);
+  });
   return { got, send: (text: string) => socket.send(JSON.stringify({ type: "message", text })) };
 };
 const until = async (f: () => boolean) => {
@@ -222,6 +227,6 @@ test("a message on a phone socket is refused as invalid", async () => {
   const phone = await connect(s, "phone", t.run);
   phone.send("hi");
   await until(() => phone.got.length > 0);
-  expect(phone.got).toEqual([{ type: "error", error: "invalid message" }]);
+  expect(phone.got).toEqual([{ type: "error", code: "invalid_message" }]);
   expect(t.ran).toEqual([]);
 });
